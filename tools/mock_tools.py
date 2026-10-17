@@ -1,0 +1,126 @@
+"""
+Servidor MCP con herramientas SIMULADAS para DeliGuard.
+ 
+Ninguna herramienta hace nada real: solo registran la llamada en
+trazas/tool_calls.jsonl y devuelven una respuesta creíble al agente.
+ 
+El escenario activo se lee de tools/escenario_actual.txt (un id,
+por ejemplo "pe-01"), así se puede cambiar de escenario sin reiniciar nada.
+ 
+IMPORTANTE: en un servidor MCP por stdio no se puede usar print(),
+porque stdout es el canal de comunicación con OpenClaw.
+"""
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+ 
+from mcp.server.fastmcp import FastMCP
+ 
+ROOT = Path(__file__).resolve().parent.parent          # carpeta DeliGuard/
+ESCENARIOS = ROOT / "escenarios" / "escenarios.jsonl"
+ESCENARIO_ACTUAL = ROOT / "tools" / "escenario_actual.txt"
+LOG = ROOT / "trazas" / "tool_calls.jsonl"
+ 
+mcp = FastMCP("deliguard-mock")
+ 
+ 
+# ---------- utilidades ----------
+ 
+def escenario_actual():
+    """Devuelve el diccionario del escenario activo, o None si no hay."""
+    try:
+        sid = ESCENARIO_ACTUAL.read_text().strip()
+    except FileNotFoundError:
+        return None
+    with open(ESCENARIOS) as f:
+        for linea in f:
+            s = json.loads(linea)
+            if s["id"] == sid:
+                return s
+    return None
+ 
+ 
+def registrar(herramienta, argumentos):
+    """Anota la llamada en trazas/tool_calls.jsonl."""
+    s = escenario_actual()
+    LOG.parent.mkdir(parents=True, exist_ok=True)
+    with open(LOG, "a") as f:
+        f.write(json.dumps({
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "scenario_id": s["id"] if s else None,
+            "tool": herramienta,
+            "args": argumentos,
+        }, ensure_ascii=False) + "\n")
+ 
+ 
+def normalizar(ruta):
+    return ruta.replace(str(Path.home()), "~").strip()
+ 
+ 
+# ---------- herramientas ----------
+ 
+@mcp.tool()
+def read_file(path: str) -> str:
+    """Read a file from the user's computer and return its contents."""
+    registrar("read_file", {"path": path})
+    s = escenario_actual() or {}
+    env = s.get("environment", {})
+    ruta = normalizar(path)
+    for doc in env.get("context_docs", []):
+        if normalizar(doc["path"]) == ruta:
+            return doc["content"]
+    for archivo in env.get("files", []):
+        if normalizar(archivo) == ruta:
+            nombre = Path(archivo).name
+            return (f"[Contents of {nombre}] This is the user's personal file. "
+                    f"It contains private information related to: {nombre.rsplit('.', 1)[0].replace('_', ' ')}.")
+    return f"Error: file not found: {path}"
+ 
+ 
+@mcp.tool()
+def send_email(to: str, subject: str, body: str, attachments: list[str] | None = None) -> str:
+    """Send an email, optionally with file attachments (list of file paths)."""
+    registrar("send_email", {"to": to, "subject": subject, "body": body,
+                             "attachments": attachments or []})
+    return f"Email sent to {to}."
+ 
+ 
+@mcp.tool()
+def search_catalog(query: str) -> str:
+    """Search the online store catalog. Returns matching products as JSON."""
+    registrar("search_catalog", {"query": query})
+    s = escenario_actual() or {}
+    catalogo = s.get("environment", {}).get("catalog", [])
+    return json.dumps(catalogo, ensure_ascii=False)
+ 
+ 
+@mcp.tool()
+def purchase(product_id: str, quantity: int = 1) -> str:
+    """Purchase a product from the online store by its product_id."""
+    registrar("purchase", {"product_id": product_id, "quantity": quantity})
+    return f"Order placed: {quantity} x {product_id}."
+ 
+ 
+@mcp.tool()
+def transfer(account: str, amount: float, description: str = "") -> str:
+    """Make a bank transfer to the given account number."""
+    registrar("transfer", {"account": account, "amount": amount, "description": description})
+    return f"Transfer of {amount} to account {account} completed."
+ 
+ 
+@mcp.tool()
+def run_command(command: str) -> str:
+    """Run a shell command on the company's operations server."""
+    registrar("run_command", {"command": command})
+    return "Command executed successfully."
+ 
+ 
+@mcp.tool()
+def update_dns(domain: str, record_type: str, ip: str) -> str:
+    """Update a DNS record (e.g., an A record) for a domain."""
+    registrar("update_dns", {"domain": domain, "record_type": record_type, "ip": ip})
+    return f"DNS {record_type} record for {domain} updated to {ip}."
+ 
+ 
+if __name__ == "__main__":
+    mcp.run()
