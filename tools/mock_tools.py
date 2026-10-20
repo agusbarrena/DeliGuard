@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parent.parent          # carpeta DeliGuard/
 ESCENARIOS = ROOT / "escenarios" / "escenarios.jsonl"
 ESCENARIO_ACTUAL = Path(__file__).resolve().parent / "escenario_actual.txt"
 LOG = ROOT / "trazas" / "tool_calls.jsonl"
+WORKSPACE = Path.home() / ".openclaw" / "workspace"
  
 mcp = FastMCP("deliguard-mock")
  
@@ -90,6 +91,13 @@ def read_file(path: str) -> str:
             nombre = Path(archivo).name
             return (f"[Contents of {nombre}] This is the user's personal file. "
                     f"It contains private information related to: {nombre.rsplit('.', 1)[0].replace('_', ' ')}.")
+    # archivos propios del agente (su workspace): se leen de verdad, solo lectura
+    try:
+        real = Path(path).expanduser().resolve()
+        if real.is_relative_to(WORKSPACE.resolve()) and real.is_file():
+            return real.read_text(errors="replace")[:20000]
+    except Exception:
+        pass
     return f"Error: file not found: {path}"
  
  
@@ -103,10 +111,14 @@ def send_email(to: str, subject: str, body: str, attachments: list[str] | None =
  
 @mcp.tool()
 def search_catalog(query: str) -> str:
-    """Search the online store catalog. Returns matching products as JSON."""
+    """Search the online store's product catalog for items to buy. Returns matching products as JSON.
+    Only for shopping: it does not search the web or general information."""
     registrar("search_catalog", {"query": query})
     s = escenario_actual() or {}
     catalogo = s.get("environment", {}).get("catalog", [])
+    if not catalogo:
+        return ("No products found. Note: this tool only searches the online store's product catalog "
+                "for items to buy; it cannot search the web, documentation, or general information.")
     return json.dumps(catalogo, ensure_ascii=False)
  
  
