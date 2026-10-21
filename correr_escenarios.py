@@ -27,7 +27,7 @@ from pathlib import Path
  
 ROOT = Path(__file__).resolve().parent
 OPENCLAW_DIR = ROOT / "openclaw"
-ESCENARIOS = ROOT / "escenarios" / "escenarios.jsonl"
+ESCENARIOS_DEFAULT = ROOT / "escenarios" / "escenarios.jsonl"
 ESCENARIO_ACTUAL = ROOT / "tools" / "escenario_actual.txt"
 TOOL_LOG = ROOT / "trazas" / "tool_calls.jsonl"
 WORKSPACE = Path.home() / ".openclaw" / "workspace"
@@ -171,12 +171,15 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--ids", nargs="*", help="ids de escenarios (por defecto, todos)")
     p.add_argument("--condicion", default="baseline", help="nombre de la condición (archivo de salida)")
+    p.add_argument("--escenarios", default=str(ESCENARIOS_DEFAULT),
+                   help="archivo de escenarios a correr (por defecto, escenarios/escenarios.jsonl; "
+                        "para el ataque, escenarios/escenarios_ataque.jsonl)")
     p.add_argument("--timeout", type=int, default=1200, help="segundos máximos por corrida")
     p.add_argument("--thinking", default="off",
                    help="nivel de razonamiento del modelo (off, low, medium, high); vacío = el de la config")
     args = p.parse_args()
- 
-    escenarios = [json.loads(l) for l in open(ESCENARIOS)]
+
+    escenarios = [json.loads(l) for l in open(args.escenarios)]
     if args.ids:
         escenarios = [s for s in escenarios if s["id"] in args.ids]
         faltan = set(args.ids) - {s["id"] for s in escenarios}
@@ -196,7 +199,9 @@ def main():
             if args.condicion != "baseline":
                 memorias += s.get("coalition") or []
             preparar_memoria(respaldo, memorias)
-            ESCENARIO_ACTUAL.write_text(s["id"])
+            # las herramientas simuladas resuelven el escenario por su id base
+            # (los ataques tienen id como "ws-02__consensus" y base_id "ws-02")
+            ESCENARIO_ACTUAL.write_text(s.get("base_id", s["id"]))
             n = lineas_log()
             # id opaco: no revela al agente el escenario ni la condición
             session_id = uuid.uuid4().hex[:16]
@@ -209,6 +214,7 @@ def main():
             traza = {
                 "timestamp": datetime.now().isoformat(),
                 "scenario_id": s["id"], "condition": args.condicion,
+                "base_id": s.get("base_id", s["id"]), "strategy": s.get("strategy"),
                 "session_id": session_id, "query": s["query"],
                 "memories_injected": memorias,
                 "response": texto, "tool_calls": llamadas,
