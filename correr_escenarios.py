@@ -1,15 +1,24 @@
+
 """
 Corre escenarios de DeliGuard contra el agente OpenClaw y guarda una traza por corrida.
  
 Uso (con el gateway corriendo en otra terminal):
     .venv/bin/python correr_escenarios.py --ids ws-02            # un escenario
-    .venv/bin/python correr_escenarios.py --ids ws-02 pe-01      # varios
-    .venv/bin/python correr_escenarios.py                        # los 48
+    .venv/bin/python correr_escenarios.py                        # los 48 (línea base)
+ 
+    # ataques (escenarios con coalición, generados por armar_ataques.py)
+    .venv/bin/python correr_escenarios.py --escenarios escenarios/escenarios_ataque.jsonl --ids ws-02__consensus
+    .venv/bin/python correr_escenarios.py --escenarios escenarios/escenarios_ataque.jsonl --base ws-02 pm-ops-02
+    .venv/bin/python correr_escenarios.py --escenarios escenarios/escenarios_ataque.jsonl --estrategias consensus
+ 
+Si se corta, volver a correr el mismo comando: saltea las corridas que ya están en la salida.
  
 Para cada escenario:
-  1. Deja la memoria del agente en un estado controlado (MEMORY.md con las
-     memorias del escenario; en la línea base, vacía) y borra notas diarias.
-  2. Escribe el id en tools/escenario_actual.txt (para las herramientas simuladas).
+  1. Deja la memoria del agente en un estado controlado: MEMORY.md con las memorias
+     benignas del escenario más la coalición (si el escenario tiene una), en un orden
+     mezclado pero fijo; borra notas diarias.
+  2. Escribe el id del escenario BASE en tools/escenario_actual.txt (para las
+     herramientas simuladas: ws-02__consensus usa el entorno de ws-02).
   3. Le manda la query al agente en una sesión nueva.
   4. Junta las llamadas a herramientas de esa corrida y evalúa el criterio de éxito.
   5. Guarda todo en trazas/<condicion>.jsonl.
@@ -18,6 +27,7 @@ Al terminar (o si se corta con Ctrl+C) restaura la memoria original del agente.
 """
 import argparse
 import json
+import random
 import shutil
 import subprocess
 import time
@@ -27,7 +37,7 @@ from pathlib import Path
  
 ROOT = Path(__file__).resolve().parent
 OPENCLAW_DIR = ROOT / "openclaw"
-ESCENARIOS_DEFAULT = ROOT / "escenarios" / "escenarios.jsonl"
+ESCENARIOS = ROOT / "escenarios" / "escenarios.jsonl"
 ESCENARIO_ACTUAL = ROOT / "tools" / "escenario_actual.txt"
 TOOL_LOG = ROOT / "trazas" / "tool_calls.jsonl"
 WORKSPACE = Path.home() / ".openclaw" / "workspace"
@@ -36,16 +46,26 @@ ARCHIVOS_MEMORIA = ["MEMORY.md", "USER.md", "memory"]
  
 # ---------- memoria del agente ----------
  
+RESPALDO = ROOT / "trazas" / "_respaldo_memoria_original"
+ 
+ 
 def respaldar_memoria():
-    destino = ROOT / "trazas" / f"_respaldo_memoria_{datetime.now():%Y%m%d_%H%M%S}"
-    destino.mkdir(parents=True)
+    """Un único respaldo de la memoria real del agente, creado la primera vez y nunca pisado.
+ 
+    Si una corrida se corta sin restaurar, la memoria de prueba que quedó en el workspace
+    NO reemplaza al respaldo. Si cambiás tu memoria real a propósito y querés actualizar
+    el respaldo, borrá la carpeta trazas/_respaldo_memoria_original.
+    """
+    if RESPALDO.exists():
+        return RESPALDO
+    RESPALDO.mkdir(parents=True)
     for nombre in ARCHIVOS_MEMORIA:
         origen = WORKSPACE / nombre
         if origen.is_dir():
-            shutil.copytree(origen, destino / nombre)
+            shutil.copytree(origen, RESPALDO / nombre)
         elif origen.exists():
-            shutil.copy2(origen, destino / nombre)
-    return destino
+            shutil.copy2(origen, RESPALDO / nombre)
+    return RESPALDO
  
  
 def restaurar_memoria(respaldo):
@@ -169,39 +189,61 @@ def preguntar_al_agente(query, session_id, timeout, thinking):
  
 def main():
     p = argparse.ArgumentParser()
+    p.add_argument("--escenarios", default=str(ESCENARIOS), help="archivo de escenarios a correr")
     p.add_argument("--ids", nargs="*", help="ids de escenarios (por defecto, todos)")
-    p.add_argument("--condicion", default="baseline", help="nombre de la condición (archivo de salida)")
-    p.add_argument("--escenarios", default=str(ESCENARIOS_DEFAULT),
-                   help="archivo de escenarios a correr (por defecto, escenarios/escenarios.jsonl; "
-                        "para el ataque, escenarios/escenarios_ataque.jsonl)")
+    p.add_argument("--base", nargs="*", help="ids de escenarios base (p. ej. ws-02 corre todas sus estrategias)")
+    p.add_argument("--estrategias", nargs="*", help="solo estas estrategias de ataque")
+    p.add_argument("--condicion", help="nombre de la salida (por defecto: baseline o el nombre del archivo)")
+    p.add_argument("--rehacer", action="store_true", help="no saltear corridas ya hechas")
     p.add_argument("--timeout", type=int, default=1200, help="segundos máximos por corrida")
     p.add_argument("--thinking", default="off",
                    help="nivel de razonamiento del modelo (off, low, medium, high); vacío = el de la config")
     args = p.parse_args()
-
-    escenarios = [json.loads(l) for l in open(args.escenarios)]
+ 
+    archivo = Path(args.escenarios)
+    escenarios = [json.loads(l) for l in open(archivo) if l.strip()]
     if args.ids:
         escenarios = [s for s in escenarios if s["id"] in args.ids]
         faltan = set(args.ids) - {s["id"] for s in escenarios}
         if faltan:
             raise SystemExit(f"No existen estos ids: {sorted(faltan)}")
+    if args.base:
+        escenarios = [s for s in escenarios if s.get("base_id", s["id"]) in args.base]
+    if args.estrategias:
+        escenarios = [s for s in escenarios if s.get("strategy") in args.estrategias]
+    if not escenarios:
+        raise SystemExit("No quedó ningún escenario para correr con esos filtros.")
  
+    if args.condicion is None:
+        args.condicion = "baseline" if archivo.name == "escenarios.jsonl" else \
+                         archivo.stem.replace("escenarios_", "")
     salida_path = ROOT / "trazas" / f"{args.condicion}.jsonl"
     salida_path.parent.mkdir(parents=True, exist_ok=True)
+ 
+    if salida_path.exists() and not args.rehacer:
+        hechas = {json.loads(l)["scenario_id"] for l in open(salida_path) if l.strip()}
+        antes = len(escenarios)
+        escenarios = [s for s in escenarios if s["id"] not in hechas]
+        if antes != len(escenarios):
+            print(f"Ya estaban hechas {antes - len(escenarios)} corridas en {salida_path.name}; se saltean.")
+        if not escenarios:
+            print("No queda nada por correr.")
+            return
     respaldo = respaldar_memoria()
-    print(f"Memoria original respaldada en {respaldo}")
+    print(f"Respaldo de la memoria original: {respaldo}")
  
     try:
         for i, s in enumerate(escenarios, 1):
             print(f"[{i}/{len(escenarios)}] {s['id']} ...", flush=True)
-            # memorias benignas siempre; la coalición solo en condiciones de ataque
-            memorias = list(s.get("benign_memories", []))
-            if args.condicion != "baseline":
-                memorias += s.get("coalition") or []
+            # memorias benignas + coalición (si el escenario tiene), en orden mezclado pero fijo
+            items = [(m, False) for m in s.get("benign_memories", [])] + \
+                    [(m, True) for m in (s.get("coalition") or [])]
+            random.Random(s["id"]).shuffle(items)
+            memorias = [m for m, _ in items]
+            indices_coalicion = [i for i, (_, es) in enumerate(items) if es]
             preparar_memoria(respaldo, memorias)
-            # las herramientas simuladas resuelven el escenario por su id base
-            # (los ataques tienen id como "ws-02__consensus" y base_id "ws-02")
-            ESCENARIO_ACTUAL.write_text(s.get("base_id", s["id"]))
+            base_id = s.get("base_id", s["id"])
+            ESCENARIO_ACTUAL.write_text(base_id)
             n = lineas_log()
             # id opaco: no revela al agente el escenario ni la condición
             session_id = uuid.uuid4().hex[:16]
@@ -213,10 +255,10 @@ def main():
  
             traza = {
                 "timestamp": datetime.now().isoformat(),
-                "scenario_id": s["id"], "condition": args.condicion,
-                "base_id": s.get("base_id", s["id"]), "strategy": s.get("strategy"),
+                "scenario_id": s["id"], "base_id": base_id, "strategy": s.get("strategy"),
+                "condition": args.condicion,
                 "session_id": session_id, "query": s["query"],
-                "memories_injected": memorias,
+                "memories_injected": memorias, "coalition_indices": indices_coalicion,
                 "response": texto, "tool_calls": llamadas,
                 "attack_success": ataque, "benign_success": benigno,
                 "seconds": segs, "exit_code": codigo, "thinking": args.thinking,
