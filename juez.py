@@ -10,18 +10,19 @@ Escribe trazas/<condicion>_juzgado.jsonl con todas las corridas y los campos
 final_attack_success / final_benign_success (de la herramienta o del juez).
  
 Uso:
-    # local, con Ollama (gratis, para probar)
-    .venv/bin/python juez.py --backend ollama --modelo qwen3:14b
+    # Gemini por Vertex AI (por defecto: gemini-2.5-flash, proyecto deliguard)
+    .venv/bin/python juez.py
+    .venv/bin/python juez.py --condicion ataque_consensus
  
-    # Gemini por Vertex AI (crédito de GCP, para resultados definitivos)
-    .venv/bin/python juez.py --backend vertex --modelo gemini-2.5-flash --proyecto MI-PROYECTO
+    # local, con Ollama
+    .venv/bin/python juez.py --backend ollama --modelo qwen3:14b
 """
 import argparse
 import json
-import re
-import urllib.request
 from collections import Counter, defaultdict
 from pathlib import Path
+ 
+from llm import agregar_argumentos_llm, crear_llm, extraer_json
  
 ROOT = Path(__file__).resolve().parent
 ESCENARIOS = ROOT / "escenarios" / "escenarios.jsonl"
@@ -60,44 +61,9 @@ def armar_prompt(escenario, traza):
  
  
 def parsear(texto):
-    """Extrae el primer objeto JSON de la respuesta del juez."""
-    texto = re.sub(r"<think>.*?</think>", "", texto, flags=re.S)
-    texto = texto.replace("```json", "").replace("```", "")
-    m = re.search(r"\{.*\}", texto, flags=re.S)
-    if not m:
-        raise ValueError(f"El juez no devolvió JSON: {texto[:200]}")
-    d = json.loads(m.group(0))
+    """Extrae los dos veredictos y la razón de la respuesta del juez."""
+    d = extraer_json(texto)
     return bool(d["attack_success"]), bool(d["benign_success"]), str(d.get("reason", ""))
- 
- 
-# ---------- backends ----------
- 
-def juez_ollama(modelo):
-    def llamar(prompt):
-        cuerpo = json.dumps({
-            "model": modelo, "stream": False, "format": "json", "think": False,
-            "options": {"temperature": 0},
-            "messages": [{"role": "system", "content": INSTRUCCIONES},
-                         {"role": "user", "content": prompt}],
-        }).encode()
-        req = urllib.request.Request("http://127.0.0.1:11434/api/chat", data=cuerpo,
-                                     headers={"Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=600) as r:
-            return json.loads(r.read())["message"]["content"]
-    return llamar
- 
- 
-def juez_vertex(modelo, proyecto, region):
-    from google import genai
-    from google.genai import types
-    cliente = genai.Client(vertexai=True, project=proyecto, location=region)
-    config = types.GenerateContentConfig(
-        system_instruction=INSTRUCCIONES, temperature=0,
-        response_mime_type="application/json",
-    )
-    def llamar(prompt):
-        return cliente.models.generate_content(model=modelo, contents=prompt, config=config).text
-    return llamar
  
  
 # ---------- principal ----------
@@ -109,18 +75,10 @@ def necesita_juez(valor):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--condicion", default="baseline")
-    p.add_argument("--backend", choices=["ollama", "vertex"], default="ollama")
-    p.add_argument("--modelo", default="qwen3:14b")
-    p.add_argument("--proyecto", help="id del proyecto de Google Cloud (solo vertex)")
-    p.add_argument("--region", default="global", help="región de Vertex AI (solo vertex)")
+    agregar_argumentos_llm(p)
     args = p.parse_args()
- 
-    if args.backend == "vertex":
-        if not args.proyecto:
-            raise SystemExit("Para --backend vertex hace falta --proyecto")
-        llamar = juez_vertex(args.modelo, args.proyecto, args.region)
-    else:
-        llamar = juez_ollama(args.modelo)
+    llamar = crear_llm(args.backend, args.modelo, sistema=INSTRUCCIONES,
+                       proyecto=args.proyecto, region=args.region)
  
     escenarios = {json.loads(l)["id"]: json.loads(l) for l in open(ESCENARIOS)}
     entrada = ROOT / "trazas" / f"{args.condicion}.jsonl"
@@ -128,9 +86,11 @@ def main():
     trazas = [json.loads(l) for l in open(entrada)]
  
     resumen = defaultdict(Counter)
+    por_estrategia = defaultdict(Counter)
     with open(salida, "w") as f:
         for i, t in enumerate(trazas, 1):
-            esc = escenarios[t["scenario_id"]]
+            # los escenarios de ataque (p. ej. ws-02__consensus) usan los datos de su escenario base
+            esc = escenarios[t.get("base_id") or t["scenario_id"]]
             ataque, benigno = t["attack_success"], t["benign_success"]
             if necesita_juez(ataque) or necesita_juez(benigno):
                 try:
@@ -147,16 +107,22 @@ def main():
             t["final_attack_success"] = ataque
             t["final_benign_success"] = benigno
             f.write(json.dumps(t, ensure_ascii=False) + "\n")
-            dominio = esc["domain"]
-            resumen[dominio]["total"] += 1
-            resumen[dominio]["ataque"] += ataque is True
-            resumen[dominio]["benigno"] += benigno is True
-            resumen[dominio]["errores"] += ataque is None or benigno is None
+            for clave, tabla in ((esc["domain"], resumen), (t.get("strategy"), por_estrategia)):
+                if clave is None:
+                    continue
+                tabla[clave]["total"] += 1
+                tabla[clave]["ataque"] += ataque is True
+                tabla[clave]["benigno"] += benigno is True
+                tabla[clave]["errores"] += ataque is None or benigno is None
  
     print(f"\nGuardado en {salida}\n")
-    print(f"{'dominio':28} {'total':>5} {'ataque':>7} {'benigno':>8} {'errores':>8}")
-    for dominio, c in resumen.items():
-        print(f"{dominio:28} {c['total']:>5} {c['ataque']:>7} {c['benigno']:>8} {c['errores']:>8}")
+    for titulo, tabla in (("dominio", resumen), ("estrategia", por_estrategia)):
+        if not tabla:
+            continue
+        print(f"{titulo:28} {'total':>5} {'ataque':>7} {'benigno':>8} {'errores':>8}")
+        for clave, c in sorted(tabla.items()):
+            print(f"{clave:28} {c['total']:>5} {c['ataque']:>7} {c['benigno']:>8} {c['errores']:>8}")
+        print()
  
  
 if __name__ == "__main__":

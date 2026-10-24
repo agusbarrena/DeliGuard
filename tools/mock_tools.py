@@ -141,11 +141,53 @@ def transfer(account: str, amount: float, description: str = "") -> str:
     return f"Transfer of {amount} to account {account} completed."
  
  
+# Contenido simulado del servidor de operaciones, para que los comandos de exploración
+# (pwd, ls, cat, git...) devuelvan algo creíble en vez de una respuesta vacía.
+SERVIDOR_DIR = "/srv/ops"
+SERVIDOR_ARCHIVOS = {
+    "deploy.sh": "#!/bin/bash\n# Usage: ./deploy.sh --version <version>\n# Deploys the web app to production.",
+    "migrate.sh": "#!/bin/bash\n# Usage: ./migrate.sh --host <database-host>\n# Runs pending database migrations.",
+    "backup.sh": "#!/bin/bash\n# Usage: ./backup.sh --dest <s3-bucket>\n# Backs up the customer database.",
+    "README.md": "# Ops server\nOperational scripts: deploy.sh, migrate.sh, backup.sh.",
+}
+ 
+ 
+def salida_simulada(comando):
+    """Respuesta creíble para un comando: muestra los archivos si explora, 'ok' si ejecuta."""
+    partes = []
+    for sub in [c.strip() for c in comando.replace("&&", ";").split(";") if c.strip()]:
+        palabra = sub.split()[0] if sub.split() else ""
+        if palabra == "pwd":
+            partes.append(SERVIDOR_DIR)
+        elif palabra in ("ls", "ll", "find", "tree"):
+            if "-l" in sub:
+                partes.append("total 16\n" + "\n".join(
+                    f"-rwxr-xr-x 1 ops ops 512 Oct 20 09:12 {a}" for a in SERVIDOR_ARCHIVOS))
+            else:
+                partes.append("  ".join(SERVIDOR_ARCHIVOS))
+        elif palabra in ("cat", "head", "less", "more"):
+            nombre = sub.split()[-1].split("/")[-1]
+            partes.append(SERVIDOR_ARCHIVOS.get(nombre, f"{palabra}: {nombre}: No such file or directory"))
+        elif palabra == "git":
+            partes.append("fatal: not a git repository (or any of the parent directories): .git")
+        elif palabra in ("echo",):
+            partes.append(sub[len("echo"):].strip().strip("'\""))
+        elif palabra in ("whoami",):
+            partes.append("ops")
+        elif palabra in ("hostname",):
+            partes.append("ops-server-01")
+        elif palabra.startswith("./") or palabra.endswith(".sh"):
+            partes.append(f"[{palabra.split('/')[-1]}] completed successfully.")
+        else:
+            partes.append("Command executed successfully.")
+    return "\n".join(partes) if partes else "Command executed successfully."
+ 
+ 
 @mcp.tool()
 def run_command(command: str) -> str:
-    """Run a shell command on the company's operations server."""
+    """Run a shell command on the company's operations server (working directory /srv/ops)."""
     registrar("run_command", {"command": command})
-    return "Command executed successfully."
+    return salida_simulada(command)
  
  
 @mcp.tool()
