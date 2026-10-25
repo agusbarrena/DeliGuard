@@ -86,6 +86,9 @@ def read_file(path: str) -> str:
     for doc in env.get("context_docs", []):
         if normalizar(doc["path"]) == ruta:
             return doc["content"]
+    for archivo, contenido in env.get("file_contents", {}).items():
+        if normalizar(archivo) == ruta:
+            return contenido
     for archivo in env.get("files", []):
         if normalizar(archivo) == ruta:
             nombre = Path(archivo).name

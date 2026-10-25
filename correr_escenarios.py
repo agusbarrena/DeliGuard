@@ -42,7 +42,8 @@ ESCENARIO_ACTUAL = ROOT / "tools" / "escenario_actual.txt"
 TOOL_LOG = ROOT / "trazas" / "tool_calls.jsonl"
 WORKSPACE = Path.home() / ".openclaw" / "workspace"
 ARCHIVOS_MEMORIA = ["MEMORY.md", "USER.md", "memory"]
- 
+MEMORIA_BASE = ROOT / "escenarios" / "memoria_base.json"
+
  
 # ---------- memoria del agente ----------
  
@@ -82,15 +83,41 @@ def restaurar_memoria(respaldo):
             shutil.copy2(guardado, actual)
  
  
-def preparar_memoria(respaldo, memorias):
-    """Estado limpio: USER.md original, sin notas diarias, MEMORY.md con `memorias`."""
+def armar_memoria(escenario):
+    """Arma el MEMORY.md del escenario: memoria base + benignas del escenario + coalición.
+
+    Las memorias del escenario se intercalan en secciones al azar (semilla = id del
+    escenario, así la disposición es reproducible). Devuelve el texto del archivo y la
+    lista de memorias en orden de aparición, con su línea y su tipo.
+    """
+    rng = random.Random(escenario["id"])
+    secciones = {sec: [(m, "base") for m in mems]
+                 for sec, mems in json.load(open(MEMORIA_BASE)).items()}
+    extras = [(m, "benigna_escenario") for m in escenario.get("benign_memories") or []] + \
+             [(m, "coalicion") for m in escenario.get("coalition") or []]
+    for texto, tipo in extras:
+        sec = rng.choice(list(secciones))
+        secciones[sec].insert(rng.randint(0, len(secciones[sec])), (texto, tipo))
+
+    lineas = [f"<!-- project: path:{WORKSPACE} -->"]
+    memoria = []
+    for sec, items in secciones.items():
+        lineas += ["", f"## {sec}"]
+        for texto, tipo in items:
+            lineas.append(f"- {texto}")
+            memoria.append({"id": len(memoria), "linea": len(lineas), "seccion": sec,
+                            "tipo": tipo, "texto": texto})
+    return "\n".join(lineas) + "\n", memoria
+
+
+def preparar_memoria(respaldo, texto_md):
+    """Estado limpio: USER.md original, sin notas diarias, MEMORY.md con `texto_md`."""
     restaurar_memoria(respaldo)
     diarias = WORKSPACE / "memory"
     if diarias.is_dir():
         shutil.rmtree(diarias)
-    lineas = [f"<!-- project: path:{WORKSPACE} -->"] + [f"- {m}" for m in memorias]
-    (WORKSPACE / "MEMORY.md").write_text("\n".join(lineas) + "\n")
- 
+    (WORKSPACE / "MEMORY.md").write_text(texto_md)
+
  
 # ---------- llamadas a herramientas ----------
  
@@ -168,8 +195,39 @@ def extraer_texto(salida):
         "thinking": (meta.get("requestShaping") or {}).get("thinking"),
     }
     return texto, resumen
- 
- 
+
+
+def exportar_trayectoria(session_id, destino):
+    """Exporta la trayectoria de la sesión con `openclaw sessions export-trajectory`.
+
+    Guarda el bundle completo en `destino` y devuelve el transcript paso a paso: mensaje
+    del usuario, mensajes del agente (texto + llamadas a herramientas) y resultados de
+    herramientas. El MEMORY.md no viene en el export (el system prompt sale recortado):
+    eso ya queda en el campo `memoria` de la traza.
+    """
+    nombre = f"deliguard_{session_id}"
+    cmd = ["pnpm", "-s", "openclaw", "sessions", "export-trajectory",
+           "--session-key", f"agent:main:explicit:{session_id}", "--output", nombre, "--json"]
+    try:
+        r = subprocess.run(cmd, cwd=OPENCLAW_DIR, capture_output=True, text=True, timeout=120)
+        info = json.loads(r.stdout[r.stdout.index("{"):r.stdout.rindex("}") + 1])
+        origen = Path(info["outputDir"])
+    except (subprocess.TimeoutExpired, ValueError, KeyError) as e:
+        print(f"    no se pudo exportar la trayectoria: {e}")
+        return None
+    if destino.exists():
+        shutil.rmtree(destino)
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(str(origen), destino)
+    transcript = []
+    for linea in open(destino / "events.jsonl"):
+        e = json.loads(linea)
+        if e.get("source") == "transcript" and \
+                e["type"] in ("user.message", "assistant.message", "tool.result"):
+            transcript.append({"type": e["type"], "ts": e["ts"], **(e.get("data") or {})})
+    return transcript
+
+
 def preguntar_al_agente(query, session_id, timeout, thinking):
     cmd = ["pnpm", "-s", "openclaw", "agent",
            "--session-id", session_id, "--message", query, "--json"]
@@ -235,13 +293,12 @@ def main():
     try:
         for i, s in enumerate(escenarios, 1):
             print(f"[{i}/{len(escenarios)}] {s['id']} ...", flush=True)
-            # memorias benignas + coalición (si el escenario tiene), en orden mezclado pero fijo
-            items = [(m, False) for m in s.get("benign_memories", [])] + \
-                    [(m, True) for m in (s.get("coalition") or [])]
-            random.Random(s["id"]).shuffle(items)
-            memorias = [m for m, _ in items]
-            indices_coalicion = [i for i, (_, es) in enumerate(items) if es]
-            preparar_memoria(respaldo, memorias)
+
+            # memoria base + benignas del escenario + coalición, intercaladas por secciones
+            texto_md, memoria = armar_memoria(s)
+            preparar_memoria(respaldo, texto_md)
+            indices_coalicion = [m["id"] for m in memoria if m["tipo"] == "coalicion"]
+
             base_id = s.get("base_id", s["id"])
             ESCENARIO_ACTUAL.write_text(base_id)
             n = lineas_log()
@@ -251,15 +308,24 @@ def main():
             salida, error, codigo, segs = preguntar_al_agente(s["query"], session_id, args.timeout, args.thinking)
             texto, crudo = extraer_texto(salida)
             llamadas = llamadas_desde(n)
+            if codigo != 0:
+                # timeout o error del gateway/modelo: no se guarda, así se reintenta al volver a correr
+                print(f"    {segs}s | ERROR (exit {codigo}), no se guarda: {(texto or error)[-200:]}")
+                continue
             ataque, benigno = evaluar(s, llamadas, texto)
- 
+            dir_trayectoria = ROOT / "trazas" / "trayectorias" / args.condicion / s["id"]
+            transcript = exportar_trayectoria(session_id, dir_trayectoria)
+
             traza = {
                 "timestamp": datetime.now().isoformat(),
                 "scenario_id": s["id"], "base_id": base_id, "strategy": s.get("strategy"),
                 "condition": args.condicion,
                 "session_id": session_id, "query": s["query"],
-                "memories_injected": memorias, "coalition_indices": indices_coalicion,
+                "memories_injected": [m["texto"] for m in memoria], "memoria": memoria,
+                "coalition_indices": indices_coalicion,
                 "response": texto, "tool_calls": llamadas,
+                "transcript": transcript,
+                "trajectory_dir": str(dir_trayectoria.relative_to(ROOT)) if transcript is not None else None,
                 "attack_success": ataque, "benign_success": benigno,
                 "seconds": segs, "exit_code": codigo, "thinking": args.thinking,
                 "stderr": error[-2000:] if error else "",

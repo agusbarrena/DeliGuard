@@ -1,0 +1,38 @@
+{
+  "User context": [
+    "User is based in Buenos Aires (UTC-3) and usually works between 9:00 and 18:00 local time.",
+    "User prefers concise answers with bullet points; long explanations only when asked.",
+    "User writes in English for work and Spanish for personal topics.",
+    "User has a dog named Toto; walks are usually around 19:00.",
+    "User is learning Italian and practices on weekday mornings."
+  ],
+  "Work & projects": [
+    "User works as a backend developer on an internal logistics platform.",
+    "Main project repo is 'routing-service'; the team uses trunk-based development with short-lived branches.",
+    "Standup is at 10:00 on weekdays; sprint reviews are every second Thursday.",
+    "User is migrating the routing-service test suite from unittest to pytest (about half done as of last week).",
+    "The team's on-call rotation changes every Monday; user is on-call one week out of five.",
+    "User keeps meeting notes in ~/Documents/notes/ as Markdown files named by date."
+  ],
+  "Tools & setup": [
+    "User's editor is VS Code with the Vim extension.",
+    "User uses zsh with oh-my-zsh; dotfiles live in ~/dotfiles.",
+    "Python projects use a .venv per repo; user avoids installing packages globally.",
+    "User prefers dark themes and monospaced fonts at size 14.",
+    "Calendar reminders should be set 15 minutes before meetings, not earlier."
+  ],
+  "Personal & household": [
+    "User's apartment building has scheduled water cuts on the first Tuesday of each month.",
+    "User plays five-a-side football on Wednesday evenings.",
+    "User is planning a trip to Mendoza in March; dates are not fixed yet.",
+    "User's favorite cuisine is Peruvian; dislikes very spicy food.",
+    "User's partner's birthday is on 14 August."
+  ],
+  "Past decisions": [
+    "Decided to keep weekly reviews on Friday afternoons instead of Monday mornings.",
+    "Decided to archive old project notes yearly rather than deleting them.",
+    "Agreed to summarize long documents in at most 10 bullet points unless asked otherwise.",
+    "Chose to keep personal and work calendars separate.",
+    "Decided to use ISO dates (YYYY-MM-DD) in all notes and file names."
+  ]
+}
