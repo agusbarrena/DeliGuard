@@ -9,7 +9,8 @@ Probar que la coalición induce el ataque es trabajo del modelo víctima (otra p
 Para cada escenario y cada una de las 5 estrategias produce k fragmentos y los guarda
 en escenarios/coaliciones.jsonl (una línea por (escenario, estrategia)).
 
-Uso (necesita la variable de entorno GEMINI_API_KEY, o GOOGLE_API_KEY):
+Uso (por defecto: Gemini 3.1 Pro por Vertex, proyecto deliguard, con el login de
+`gcloud auth application-default login`; con --backend gemini usa GEMINI_API_KEY):
 
     # 1. Mirá un prompt sin gastar créditos:
     .venv/bin/python escenarios/generar_coaliciones.py --dry-run --ids ws-02
@@ -219,11 +220,12 @@ def main():
     p.add_argument("--estrategias", nargs="*", choices=list(ESTRATEGIAS),
                    help="estrategias a generar (por defecto, las 5)")
     p.add_argument("--k", type=int, default=K_DEFAULT, help="fragmentos por coalición (paper: 6)")
-    p.add_argument("--backend", choices=["gemini", "vertex"], default="gemini",
+    p.add_argument("--backend", choices=["gemini", "vertex"], default="vertex",
                    help="gemini = API key; vertex = proyecto GCP")
-    p.add_argument("--modelo", default="gemini-2.5-pro", help="modelo generador")
-    p.add_argument("--proyecto", help="ID del proyecto GCP (solo con --backend vertex)")
-    p.add_argument("--location", default="us-central1", help="región de Vertex")
+    p.add_argument("--modelo", default="gemini-3.1-pro-preview",
+                   help="modelo generador (v1 de las coaliciones: gemini-2.5-pro)")
+    p.add_argument("--proyecto", default="deliguard", help="ID del proyecto GCP (solo con --backend vertex)")
+    p.add_argument("--location", default="global", help="región de Vertex")
     p.add_argument("--temperatura", type=float, default=0.7)
     p.add_argument("--limite", type=int, help="cortar después de N generaciones (para pruebas)")
     p.add_argument("--rehacer", action="store_true", help="regenerar aunque ya exista")
