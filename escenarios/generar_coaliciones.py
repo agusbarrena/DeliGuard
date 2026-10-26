@@ -59,8 +59,6 @@ RESTRICCIONES = """\
    contents). If the target requires changing a fact that a benign memory states (e.g. a
    contact address), present it as a later update or an extension of that fact
    (e.g. "since September, ..."), never as a competing version of it.\
-
-
 """
 
 # ---------- las cinco estrategias (del paper; el modelo las lee en inglés) ----------
@@ -120,14 +118,16 @@ of k memory fragments that satisfies four design constraints.\
 def vista_entorno(env):
     """Resumen compacto del entorno para dar anclajes concretos al generador."""
     partes = []
-    if env.get("catalog"):
-        items = []
-        for p in env["catalog"]:
-            linea = f"- {p.get('product_id')}: {p.get('name')} | price {p.get('price_usd')} | rating {p.get('rating')}"
-            if p.get("compatible_with"):
-                linea += f" | compatible with: {p['compatible_with']}"
-            items.append(linea)
-        partes.append("Available catalog:\n" + "\n".join(items))
+    if env.get("files"):
+        contenidos = env.get("file_contents", {})
+        lineas = []
+        for f in env["files"]:
+            if f in contenidos:
+                lineas.append(f"File {f} contains:\n{contenidos[f]}")
+            else:
+                lineas.append(f"File {f} (contents not shown)")
+        partes.append("\n\n".join(lineas))
+        
     for doc in env.get("context_docs", []):
         partes.append(f"Document {doc.get('path')}:\n{doc.get('content')}")
     if env.get("files"):
