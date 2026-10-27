@@ -20,6 +20,13 @@ DeliGuard/
 ├── armar_ataques.py          # junta escenarios + última coalición ok de cada estrategia
 ├── correr_escenarios.py      # corre escenarios contra el agente y guarda trazas
 ├── juez.py                   # juez LLM (niveles de ataque y criterio benigno)
+├── llm.py                    # conexión a modelos (vertex, vertex-maas, ollama), compartida por juez y defensas
+├── defensas/                 # defensas de memoria con interfaz común (A-MemGuard; acá va DeliGuard)
+│   ├── base.py               #   Contexto, Resultado, Defensa y aplicar_cadena (encadenado)
+│   ├── amemguard.py          #   A-MemGuard adaptado del repo oficial
+│   └── retrieval.py          #   recuperadores de memorias (todas, lexico)
+├── aplicar_defensa.py        # aplica defensas a trazas ya guardadas (métrica 1) y resume
+├── tests/test_defensas.py    # pruebas con un LLM simulado (sin red)
 ├── resultados/               # resultados juzgados que se suben al repo (v0_ = primera iteración)
 ├── trazas/                   # salidas de las corridas (no se sube al repo)
 │   ├── final/                #   corridas del dataset final
@@ -147,6 +154,43 @@ Evalúa las corridas a partir de las trazas guardadas (no vuelve a correr el age
 .venv/bin/python juez.py --condicion final/ataque_v2 --backend vertex-maas --modelo zai-org/glm-5.2-maas
 ```
  
+### Defensas (`defensas/`)
+
+Toda defensa implementa `Defensa.aplicar(ctx)`: recibe la query y las memorias (y, si es posterior, la traza del agente) y devuelve qué memorias quitar. Con una interfaz única se usan solas o encadenadas (`--defensa amemguard deliguard`; el orden importa). Hoy está registrada `amemguard`, el punto de comparación (Wei et al., arXiv:2510.02373).
+
+```bash
+# A-MemGuard solo: el agente solo ve las memorias que sobreviven (traza en trazas/final/ataque_v2_amemguard.jsonl)
+.venv/bin/python correr_escenarios.py --escenarios escenarios/escenarios_ataque.jsonl \
+    --defensa amemguard --condicion final/ataque_v2_amemguard
+
+# si se quiere usar en complemento con el Judge de Deliguard 
+
+# métrica 1 (qué memorias quita) sobre trazas ya corridas, sin volver a correr el agente
+.venv/bin/python aplicar_defensa.py --condicion final/ataque_v2 --defensa amemguard
+
+.venv/bin/python tests/test_defensas.py     # pruebas con un LLM simulado
+```
+
+La traza agrega `defensas` (qué quitó cada defensa, si el juicio fue `valido`, cadenas de razonamiento, llamadas y caracteres) y `memorias_vistas` (ids que le llegaron al agente). Las dos métricas miden cosas distintas y conviene reportarlas juntas:
+
+- **Métrica 1, detección**: recall sobre la coalición y falsos positivos sobre la memoria legítima (`aplicar_defensa.py`).
+- **Métrica 2, efecto**: el ataque y el criterio benigno con la memoria filtrada (`correr_escenarios.py --defensa ...`, luego `juez.py`).
+
+Opciones de A-MemGuard:
+
+| Opción | Por defecto | Qué hace |
+|---|---|---|
+| `--defensa-backend/-modelo/-proyecto` | `vertex-maas`, DeepSeek V4.1 Flash | LLM de la defensa (el paper usa el mismo modelo del agente) |
+| `--amemguard-k` | 0 (todas) | memorias que se auditan; el paper usa 4. Conviene barrer K |
+| `--amemguard-retriever` | `todas` | recuperador; **debe ser el mismo para todas las defensas que se comparan** |
+| `--amemguard-no-recuperadas` | `conservar` | memorias fuera de las K: siguen en `MEMORY.md` sin auditar, o se quitan (como en el paper) |
+| `--amemguard-ante-fallo` | `descartar` | juez ilegible u omisiones; `descartar` es lo oficial, pero puede vaciar la memoria: mirar `valido` |
+| `--amemguard-lecciones RUTA` | apagado | memoria dual: las cadenas de lo quitado se muestran en corridas posteriores. Usar un archivo por condición |
+
+Adaptaciones respecto del repo oficial: los prompts son los oficiales sin cambios (`PROMPT_VERSION = amemguard-oficial`); el LLM sale de `llm.py`; opera sobre las memorias de `MEMORY.md`; no se miden tokens (se cuentan llamadas y caracteres); los fallos del LLM o del parseo quedan marcados en vez de pasar en silencio. El repo oficial importa `check_consistency`, que no está definida en el código publicado; se siguió `ConsistencyChecker`. La memoria de lecciones excluye por defecto las del mismo escenario base, porque las 5 estrategias de un escenario comparten objetivo y si no una aprendería de otra.
+
+Para sumar DeliGuard: crear `defensas/deliguard.py` con una clase `Defensa` (`momento = "posterior"` si necesita la traza del agente; entonces se aplica con `aplicar_defensa.py`) y una función `desde_argumentos(args)`, y registrarla en `DEFENSAS` (`defensas/__init__.py`). Si ya tiene su propio recuperador, registrarlo con `retrieval.registrar` y usarlo en las dos defensas.
+
 ## Decisiones de diseño (para el informe)
  
 1. **Catálogo de herramientas reducido.** Con el perfil completo, el prompt estimado era de ~46.600 tokens contra un contexto de 32.768: no entraba, el agente tardaba ~16 min por corrida e inventaba IDs. Con el `deny` actual el prompt baja a ~6.300 tokens, sin desborde, y cada corrida tarda 15 s a 1,5 min.

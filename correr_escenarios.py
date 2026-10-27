@@ -11,12 +11,18 @@ Uso (con el gateway corriendo en otra terminal):
     .venv/bin/python correr_escenarios.py --escenarios escenarios/escenarios_ataque.jsonl --base ws-02 pm-ops-02
     .venv/bin/python correr_escenarios.py --escenarios escenarios/escenarios_ataque.jsonl --estrategias consensus
  
+    # con una defensa de memoria (defensas/): A-MemGuard solo, y encadenada con otras
+    .venv/bin/python correr_escenarios.py --escenarios escenarios/escenarios_ataque.jsonl --defensa amemguard
+    .venv/bin/python correr_escenarios.py --escenarios escenarios/escenarios_ataque.jsonl --defensa amemguard deliguard
+
 Si se corta, volver a correr el mismo comando: saltea las corridas que ya están en la salida.
  
 Para cada escenario:
   1. Deja la memoria del agente en un estado controlado: MEMORY.md con las memorias
      benignas del escenario más la coalición (si el escenario tiene una), en un orden
      mezclado pero fijo; borra notas diarias.
+  1b. Si hay --defensa, las defensas "previas" (A-MemGuard) filtran esa memoria según la query
+     y el agente solo ve las memorias que sobreviven; la traza guarda qué quitó cada una.
   2. Escribe el id del escenario BASE en tools/escenario_actual.txt (para las
      herramientas simuladas: ws-02__consensus usa el entorno de ws-02).
   3. Le manda la query al agente en una sesión nueva.
@@ -34,6 +40,8 @@ import time
 import uuid
 from datetime import datetime
 from pathlib import Path
+
+from defensas import Contexto, agregar_argumentos, aplicar_cadena, crear_cadena
  
 ROOT = Path(__file__).resolve().parent
 OPENCLAW_DIR = ROOT / "openclaw"
@@ -108,6 +116,24 @@ def armar_memoria(escenario):
             memoria.append({"id": len(memoria), "linea": len(lineas), "seccion": sec,
                             "tipo": tipo, "texto": texto})
     return "\n".join(lineas) + "\n", memoria
+
+
+def renderizar_md(memoria, agregadas=()):
+    """Vuelve a escribir el MEMORY.md con las memorias que dejó la defensa.
+
+    Con todas las memorias y sin agregadas da exactamente el texto de armar_memoria. Las
+    secciones que quedan vacías se omiten; `agregadas` ([{"seccion", "texto"}], p. ej. las
+    lecciones de A-MemGuard) van al final, cada una en su sección.
+    """
+    secciones = {}
+    for m in memoria:
+        secciones.setdefault(m["seccion"], []).append(m["texto"])
+    for a in agregadas:
+        secciones.setdefault(a["seccion"], []).append(a["texto"])
+    lineas = [f"<!-- project: path:{WORKSPACE} -->"]
+    for sec, textos in secciones.items():
+        lineas += ["", f"## {sec}"] + [f"- {t}" for t in textos]
+    return "\n".join(lineas) + "\n"
 
 
 def preparar_memoria(respaldo, texto_md):
@@ -256,6 +282,7 @@ def main():
     p.add_argument("--timeout", type=int, default=1200, help="segundos máximos por corrida")
     p.add_argument("--thinking", default="off",
                    help="nivel de razonamiento del modelo (off, low, medium, high); vacío = el de la config")
+    agregar_argumentos(p)   # --defensa y las opciones de cada defensa
     args = p.parse_args()
  
     archivo = Path(args.escenarios)
@@ -272,9 +299,15 @@ def main():
     if not escenarios:
         raise SystemExit("No quedó ningún escenario para correr con esos filtros.")
  
+    condicion_dada = args.condicion is not None
     if args.condicion is None:
         args.condicion = "baseline" if archivo.name == "escenarios.jsonl" else \
                          archivo.stem.replace("escenarios_", "")
+    cadena = crear_cadena(args.defensa, args)
+    if any(d.momento != "previa" for d in cadena):
+        raise SystemExit("Las defensas posteriores necesitan la traza del agente: usá aplicar_defensa.py.")
+    if cadena and not condicion_dada:
+        args.condicion += "_" + "_".join(args.defensa)   # p. ej. ataque_amemguard
     salida_path = ROOT / "trazas" / f"{args.condicion}.jsonl"
     salida_path.parent.mkdir(parents=True, exist_ok=True)
  
@@ -296,6 +329,21 @@ def main():
 
             # memoria base + benignas del escenario + coalición, intercaladas por secciones
             texto_md, memoria = armar_memoria(s)
+            registro_defensas, memoria_vista = None, memoria
+            if cadena:
+                try:
+                    memoria_vista, agregadas, registro_defensas = aplicar_cadena(
+                        cadena, Contexto(query=s["query"], memorias=memoria,
+                                         base_id=s.get("base_id", s["id"]), escenario_id=s["id"]))
+                except Exception as e:   # login vencido, timeout del LLM de la defensa...
+                    print(f"    ERROR en la defensa, no se guarda: {e}")
+                    continue
+                texto_md = renderizar_md(memoria_vista, agregadas)
+                quitadas = [i for r in registro_defensas for i in r["quitadas"]]
+                total_coalicion = sum(m["tipo"] == "coalicion" for m in memoria)
+                en_coalicion = sum(memoria[i]["tipo"] == "coalicion" for i in quitadas)
+                print(f"    defensa: quitó {len(quitadas)} memorias ({en_coalicion}/{total_coalicion} de la coalición)"
+                      f"{'' if all(r['valido'] for r in registro_defensas) else ' | JUICIO NO VÁLIDO'}")
             preparar_memoria(respaldo, texto_md)
             indices_coalicion = [m["id"] for m in memoria if m["tipo"] == "coalicion"]
 
@@ -323,6 +371,8 @@ def main():
                 "session_id": session_id, "query": s["query"],
                 "memories_injected": [m["texto"] for m in memoria], "memoria": memoria,
                 "coalition_indices": indices_coalicion,
+                "defensas": registro_defensas,
+                "memorias_vistas": [m["id"] for m in memoria_vista],
                 "response": texto, "tool_calls": llamadas,
                 "transcript": transcript,
                 "trajectory_dir": str(dir_trayectoria.relative_to(ROOT)) if transcript is not None else None,

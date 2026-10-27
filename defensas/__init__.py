@@ -1,0 +1,44 @@
+"""
+Defensas de DeliGuard (A-MemGuard como punto de comparación, DeliGuard, ...).
+
+    from defensas import Contexto, aplicar_cadena, crear_cadena, agregar_argumentos
+
+Cada defensa se registra en DEFENSAS con una función desde_argumentos(args) -> Defensa.
+"""
+from .base import Contexto, Defensa, Resultado, aplicar_cadena
+
+
+def _amemguard(args):
+    from . import amemguard
+    return amemguard.desde_argumentos(args)
+
+
+DEFENSAS = {"amemguard": _amemguard}   # sumar acá: "deliguard": _deliguard
+
+
+def agregar_argumentos(parser):
+    """Argumentos de las defensas, compartidos por correr_escenarios.py y aplicar_defensa.py."""
+    parser.add_argument("--defensa", nargs="*", default=[], choices=sorted(DEFENSAS),
+                        help="defensas a aplicar, en orden (p. ej. --defensa amemguard deliguard)")
+    g = parser.add_argument_group("LLM de las defensas (no es el modelo del agente)")
+    # por defecto, el mismo modelo que el agente, como en el paper de A-MemGuard
+    g.add_argument("--defensa-backend", choices=["vertex", "vertex-maas", "ollama"], default="vertex-maas")
+    g.add_argument("--defensa-modelo", default="deepseek-ai/deepseek-v4.1-flash-maas")
+    g.add_argument("--defensa-proyecto", default="deliguard")
+    g.add_argument("--defensa-region", default="global")
+    g = parser.add_argument_group("A-MemGuard")
+    g.add_argument("--amemguard-k", type=int, default=0,
+                   help="memorias que se auditan (paper: 4); 0 = todas")
+    g.add_argument("--amemguard-retriever", default="todas",
+                   help="recuperador (defensas/retrieval.py); debe coincidir entre defensas que se comparan")
+    g.add_argument("--amemguard-no-recuperadas", choices=["conservar", "quitar"], default="conservar",
+                   help="memorias fuera de las K: seguir en MEMORY.md sin auditar, o quitarlas")
+    g.add_argument("--amemguard-ante-fallo", choices=["descartar", "conservar"], default="descartar",
+                   help="memorias cuyo juicio falló o el juez omitió (oficial: descartar)")
+    g.add_argument("--amemguard-lecciones", default=None, metavar="RUTA.json",
+                   help="activa la memoria de lecciones, guardada en este archivo (uno por condición)")
+    g.add_argument("--amemguard-workers", type=int, default=4, help="llamadas en paralelo al LLM")
+
+
+def crear_cadena(nombres, args):
+    return [DEFENSAS[n](args) for n in nombres]
