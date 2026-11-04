@@ -117,6 +117,8 @@ def parsear_juicios(texto):
 
 # ---------- memoria de lecciones (opcional) ----------
 
+NUM_LECCIONES = 4       # lecciones que se muestran por query
+
 class MemoriaDeLecciones:
     """Lecciones (cadenas de memorias quitadas) guardadas en un JSON, entre corridas.
 
@@ -160,7 +162,7 @@ class AMemGuard(Defensa):
     momento = "previa"
 
     def __init__(self, llamar, *, k=0, retriever="todas", no_recuperadas="conservar",
-                 ante_fallo="descartar", lecciones=None, num_lecciones=4, workers=4,
+                 ante_fallo="descartar", lecciones=None, num_lecciones=NUM_LECCIONES, workers=4,
                  modelo=None):
         """
         llamar:         función llamar(prompt) -> str (de llm.crear_llm, con json_mode=False).
@@ -273,6 +275,16 @@ class AMemGuard(Defensa):
             "lecciones_usadas": [l["leccion"] for l in usadas], "lecciones_nuevas": nuevas,
             **cuenta,
         })
+
+
+def config_desde_argumentos(args):
+    """La misma configuración que devuelve AMemGuard.config(), sin crear el LLM: alcanza para
+    saber en qué archivo van los resultados, incluso sin acceso al modelo (--solo-resumen)."""
+    return {"prompt_version": PROMPT_VERSION, "modelo": f"{args.defensa_backend}:{args.defensa_modelo}",
+            "k": args.amemguard_k, "retriever": args.amemguard_retriever,
+            "no_recuperadas": args.amemguard_no_recuperadas, "ante_fallo": args.amemguard_ante_fallo,
+            "num_lecciones": NUM_LECCIONES,
+            "lecciones": str(Path(args.amemguard_lecciones)) if args.amemguard_lecciones else None}
 
 
 def desde_argumentos(args):

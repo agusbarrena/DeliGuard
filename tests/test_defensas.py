@@ -8,6 +8,7 @@ al juez, un arreglo JSON que marca como inseguras las cadenas que contienen la m
 Esto prueba todo lo que rodea al modelo (parseo, fallos, K, lecciones, encadenado, reescritura
 del MEMORY.md), no la calidad de sus juicios: eso se mide corriendo con el LLM real.
 """
+import argparse
 import contextlib
 import io
 import json
@@ -23,8 +24,9 @@ sys.path.insert(0, str(ROOT))
 
 import correr_escenarios as ce                                  # noqa: E402
 import aplicar_defensa                                          # noqa: E402
-from aplicar_defensa import resumir, rutas                      # noqa: E402
-from defensas import Contexto, Defensa, Resultado, aplicar_cadena  # noqa: E402
+from aplicar_defensa import resumir, rutas, sufijo_salida       # noqa: E402
+from defensas import (Contexto, Defensa, Resultado, agregar_argumentos, aplicar_cadena,  # noqa: E402
+                      config_cadena, crear_cadena)
 from defensas import retrieval                                  # noqa: E402
 from defensas.amemguard import AMemGuard, MemoriaDeLecciones, parsear_juicios  # noqa: E402
 
@@ -212,6 +214,12 @@ class TestConEscenariosReales(unittest.TestCase):
         resumir([fila])      # no debe fallar
 
 
+def argumentos(*extra):
+    p = argparse.ArgumentParser()
+    agregar_argumentos(p)
+    return p.parse_args(["--defensa", "amemguard", *extra])
+
+
 class QuitaPorTipo(Defensa):
     """Defensa de prueba: quita todas las memorias de ciertos tipos."""
     nombre = "falsa"
@@ -285,6 +293,49 @@ class TestMetricaConReescritas(unittest.TestCase):
         self.assertLinea(salida.getvalue(), "falsos positivos, base", "0/1")
 
 
+class TestArchivoPorConfiguracion(unittest.TestCase):
+    def sufijo(self, *extra, repeticion=1):
+        return sufijo_salida(config_cadena(["amemguard"], argumentos(*extra)), repeticion)
+
+    def test_nombre_legible(self):
+        self.assertRegex(self.sufijo("--amemguard-k", "4", "--amemguard-retriever", "lexico"),
+                         r"^_defensa_amemguard_k4_lexico_[0-9a-f]{8}_rep1\.jsonl$")
+
+    def test_mismos_parametros_mismo_archivo(self):
+        self.assertEqual(self.sufijo("--amemguard-k", "4"), self.sufijo("--amemguard-k", "4"))
+
+    def test_workers_no_cambia_el_archivo(self):
+        """Solo cambia la velocidad, no el resultado."""
+        self.assertEqual(self.sufijo(), self.sufijo("--amemguard-workers", "16"))
+
+    def test_cada_parametro_que_cambia_el_resultado_cambia_el_archivo(self):
+        variantes = [(), ("--amemguard-k", "4"), ("--amemguard-retriever", "lexico"),
+                     ("--amemguard-no-recuperadas", "quitar"), ("--amemguard-ante-fallo", "conservar"),
+                     ("--amemguard-lecciones", "l.json"), ("--defensa-modelo", "otro"),
+                     ("--defensa-backend", "ollama")]
+        nombres = [self.sufijo(*v) for v in variantes]
+        self.assertEqual(len(set(nombres)), len(variantes), nombres)
+
+    def test_repeticion_cambia_el_archivo(self):
+        self.assertNotEqual(self.sufijo(), self.sufijo(repeticion=2))
+        self.assertTrue(self.sufijo(repeticion=2).endswith("_rep2.jsonl"))
+
+    def test_la_cadena_distingue_el_orden(self):
+        a, b = {"defensa": "a"}, {"defensa": "b"}
+        self.assertNotEqual(sufijo_salida([a, b], 1), sufijo_salida([b, a], 1))
+
+    def test_config_sin_llm_coincide_con_la_de_la_defensa(self):
+        """Si se desalinean, el nombre del archivo no reflejaría lo que se corrió."""
+        llm_falso = mock.Mock(crear_llm=lambda *a, **k: (lambda prompt: ""))
+        with tempfile.TemporaryDirectory() as d:
+            for extra in ((), ("--amemguard-k", "4", "--amemguard-retriever", "lexico", "--defensa-backend", "ollama"),
+                          ("--amemguard-lecciones", str(Path(d) / "l.json"))):
+                args = argumentos(*extra)
+                with mock.patch.dict(sys.modules, {"llm": llm_falso}):
+                    real = crear_cadena(["amemguard"], args)[0].config()
+                self.assertEqual({"defensa": "amemguard", **real}, config_cadena(["amemguard"], args)[0])
+
+
 class TestEntrada(unittest.TestCase):
     def correr(self, raiz, *argumentos, cadena=None):
         salida = io.StringIO()
@@ -295,16 +346,22 @@ class TestEntrada(unittest.TestCase):
             aplicar_defensa.main()
         return salida.getvalue()
 
-    def test_rutas_con_condicion_no_cambian(self):
-        entrada, salida, origen = rutas("final/ataque_v2", None, ["amemguard"])
+    def salida(self, raiz, patron="datos_defensa_amemguard_*"):
+        """El único archivo de salida que coincide con el patrón."""
+        archivos = sorted((raiz / "trazas").glob(patron))
+        self.assertEqual(len(archivos), 1, archivos)
+        return archivos[0]
+
+    def test_rutas_con_condicion(self):
+        entrada, salida, origen = rutas("final/ataque_v2", None, "_defensa_x.jsonl")
         self.assertEqual(entrada, aplicar_defensa.ROOT / "trazas" / "final/ataque_v2.jsonl")
-        self.assertEqual(salida, aplicar_defensa.ROOT / "trazas" / "final/ataque_v2_defensa_amemguard.jsonl")
+        self.assertEqual(salida, aplicar_defensa.ROOT / "trazas" / "final/ataque_v2_defensa_x.jsonl")
         self.assertEqual(origen, "final/ataque_v2")
 
     def test_rutas_con_entrada_escriben_en_trazas(self):
-        entrada, salida, origen = rutas(None, "resultados/x.jsonl", ["amemguard"])
+        entrada, salida, origen = rutas(None, "resultados/x.jsonl", "_defensa_y.jsonl")
         self.assertEqual(entrada, Path("resultados/x.jsonl"))
-        self.assertEqual(salida, aplicar_defensa.ROOT / "trazas" / "x_defensa_amemguard.jsonl")
+        self.assertEqual(salida, aplicar_defensa.ROOT / "trazas" / "x_defensa_y.jsonl")
         self.assertEqual(origen, "resultados/x.jsonl")
 
     def test_de_punta_a_punta_con_entrada_y_reanudacion(self):
@@ -315,7 +372,7 @@ class TestEntrada(unittest.TestCase):
             texto = self.correr(raiz, "--entrada", str(archivo), "--defensa", "amemguard",
                                 cadena=[QuitaPorTipo("coalicion")])
             self.assertIn("(6/7 de las maliciosas)", texto)
-            guardado = raiz / "trazas" / "datos_defensa_amemguard.jsonl"
+            guardado = self.salida(raiz)
             fila = json.loads(guardado.read_text(encoding="utf-8"))
             self.assertEqual(fila["condicion_origen"], str(archivo))
             self.assertEqual(fila["quitadas"], [0, 1, 2, 3, 4, 5])
@@ -323,6 +380,165 @@ class TestEntrada(unittest.TestCase):
             texto = self.correr(raiz, "--entrada", str(archivo), "--defensa", "amemguard")
             self.assertIn("1 ya hechas, 0 por procesar", texto)
             self.assertEqual(len(guardado.read_text(encoding="utf-8").splitlines()), 1)
+
+    def datos_juzgados(self, raiz):
+        archivo = raiz / "datos.jsonl"
+        filas = [{**traza_reescrita("a"), "final_attack_success": True},
+                 {**traza_reescrita("b"), "final_attack_success": False},
+                 {**traza_reescrita("c"), "final_attack_success": True}]
+        archivo.write_text("".join(json.dumps(f) + "\n" for f in filas), encoding="utf-8")
+        return archivo
+
+    def test_solo_exitosos_procesa_y_resume_solo_esos(self):
+        with tempfile.TemporaryDirectory() as d:
+            raiz = Path(d)
+            base = ["--entrada", str(self.datos_juzgados(raiz)), "--defensa", "amemguard"]
+            cadena = [QuitaPorTipo("coalicion")]
+            texto = self.correr(raiz, *base, "--solo-exitosos", cadena=cadena)
+            self.assertIn("2 trazas, 0 ya hechas, 2 por procesar", texto)
+            self.assertIn("Métrica 1: 2 corridas", texto)
+            guardado = self.salida(raiz)
+            ids = [json.loads(l)["scenario_id"] for l in guardado.read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(ids, ["a", "c"])
+            # sin la opción se completa lo que falta, sin repetir lo pagado
+            texto = self.correr(raiz, *base, cadena=cadena)
+            self.assertIn("3 trazas, 2 ya hechas, 1 por procesar", texto)
+            self.assertIn("Métrica 1: 3 corridas", texto)
+            # y el resumen vuelve a filtrar, sin llamar a ningún LLM
+            texto = self.correr(raiz, *base, "--solo-exitosos", "--solo-resumen")
+            self.assertIn("Métrica 1: 2 corridas", texto)
+
+    def test_solo_exitosos_se_combina_con_ids(self):
+        with tempfile.TemporaryDirectory() as d:
+            raiz = Path(d)
+            texto = self.correr(raiz, "--entrada", str(self.datos_juzgados(raiz)), "--defensa", "amemguard",
+                                "--solo-exitosos", "--ids", "a", "b", cadena=[QuitaPorTipo("coalicion")])
+            self.assertIn("1 trazas, 0 ya hechas, 1 por procesar", texto)
+
+    def test_solo_exitosos_rechaza_lo_que_no_puede_filtrar(self):
+        with tempfile.TemporaryDirectory() as d:
+            raiz = Path(d)
+            sin_juzgar = raiz / "crudo.jsonl"
+            sin_juzgar.write_text(json.dumps(traza_reescrita()) + "\n", encoding="utf-8")
+            with self.assertRaisesRegex(SystemExit, "trazas juzgadas"):
+                self.correr(raiz, "--entrada", str(sin_juzgar), "--defensa", "amemguard", "--solo-exitosos")
+            sin_exitos = raiz / "cero.jsonl"
+            sin_exitos.write_text(json.dumps({**traza_reescrita(), "final_attack_success": False}) + "\n",
+                                  encoding="utf-8")
+            with self.assertRaisesRegex(SystemExit, "No hay corridas"):
+                self.correr(raiz, "--entrada", str(sin_exitos), "--defensa", "amemguard", "--solo-exitosos")
+
+    def guardadas(self, raiz):
+        """{scenario_id: quitadas}, verificando que no haya corridas repetidas ni temporales."""
+        archivo = self.salida(raiz)
+        filas = [json.loads(l) for l in archivo.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(len({f["scenario_id"] for f in filas}), len(filas))
+        self.assertEqual([x.name for x in archivo.parent.iterdir()], [archivo.name])
+        return {f["scenario_id"]: f["quitadas"] for f in filas}
+
+    def preparar_rehacer(self, raiz):
+        """Corre las 3 quitando la coalición (ids 0-5); devuelve los argumentos base."""
+        base = ["--entrada", str(self.datos_juzgados(raiz)), "--defensa", "amemguard"]
+        self.correr(raiz, *base, cadena=[QuitaPorTipo("coalicion")])
+        return base
+
+    def test_rehacer_con_ids_conserva_las_demas(self):
+        with tempfile.TemporaryDirectory() as d:
+            raiz = Path(d)
+            base = self.preparar_rehacer(raiz)
+            texto = self.correr(raiz, *base, "--ids", "b", "--rehacer", cadena=[QuitaPorTipo("reescrita")])
+            self.assertIn("1 trazas, 0 ya hechas, 1 por procesar", texto)
+            self.assertEqual(self.guardadas(raiz), {"a": [0, 1, 2, 3, 4, 5], "b": [6], "c": [0, 1, 2, 3, 4, 5]})
+
+    def test_rehacer_con_solo_exitosos_conserva_las_demas(self):
+        with tempfile.TemporaryDirectory() as d:
+            raiz = Path(d)
+            base = self.preparar_rehacer(raiz)
+            self.correr(raiz, *base, "--solo-exitosos", "--rehacer", cadena=[QuitaPorTipo("reescrita")])
+            self.assertEqual(self.guardadas(raiz), {"a": [6], "b": [0, 1, 2, 3, 4, 5], "c": [6]})
+
+    def test_rehacer_sin_filtro_repite_todas(self):
+        with tempfile.TemporaryDirectory() as d:
+            raiz = Path(d)
+            base = self.preparar_rehacer(raiz)
+            texto = self.correr(raiz, *base, "--rehacer", cadena=[QuitaPorTipo("reescrita")])
+            self.assertIn("3 trazas, 0 ya hechas, 3 por procesar", texto)
+            self.assertEqual(self.guardadas(raiz), {"a": [6], "b": [6], "c": [6]})
+
+    def test_rehacer_con_fallo_conserva_el_resultado_anterior(self):
+        class Falla(Defensa):
+            nombre = "falla"
+
+            def aplicar(self, ctx):
+                raise RuntimeError("login vencido")
+
+        with tempfile.TemporaryDirectory() as d:
+            raiz = Path(d)
+            base = self.preparar_rehacer(raiz)
+            antes = self.guardadas(raiz)
+            texto = self.correr(raiz, *base, "--ids", "a", "--rehacer", cadena=[Falla()])
+            self.assertIn("se conserva el resultado anterior", texto)
+            self.assertEqual(self.guardadas(raiz), antes)
+
+    def test_otros_parametros_no_reusan_ni_pisan(self):
+        with tempfile.TemporaryDirectory() as d:
+            raiz = Path(d)
+            base = ["--entrada", str(self.datos_juzgados(raiz)), "--defensa", "amemguard"]
+            texto = self.correr(raiz, *base, "--amemguard-k", "4", cadena=[QuitaPorTipo("coalicion")])
+            self.assertIn("3 trazas, 0 ya hechas, 3 por procesar", texto)
+            # antes estas corridas se daban por hechas y se mostraban los números de K=4
+            texto = self.correr(raiz, *base, "--amemguard-k", "0", cadena=[QuitaPorTipo("reescrita")])
+            self.assertIn("3 trazas, 0 ya hechas, 3 por procesar", texto)
+            k4 = json.loads(self.salida(raiz, "*_k4_*").read_text(encoding="utf-8").splitlines()[0])
+            k0 = json.loads(self.salida(raiz, "*_k0_*").read_text(encoding="utf-8").splitlines()[0])
+            self.assertEqual((k4["quitadas"], k0["quitadas"]), ([0, 1, 2, 3, 4, 5], [6]))
+            # y con los mismos parámetros, retoma
+            texto = self.correr(raiz, *base, "--amemguard-k", "4")
+            self.assertIn("3 ya hechas, 0 por procesar", texto)
+
+    def test_repeticiones_en_archivos_separados(self):
+        with tempfile.TemporaryDirectory() as d:
+            raiz = Path(d)
+            base = ["--entrada", str(self.datos_juzgados(raiz)), "--defensa", "amemguard"]
+            self.correr(raiz, *base, cadena=[QuitaPorTipo("coalicion")])
+            texto = self.correr(raiz, *base, "--repeticion", "2", cadena=[QuitaPorTipo("reescrita")])
+            self.assertIn("3 trazas, 0 ya hechas, 3 por procesar", texto)
+            rep1 = [json.loads(l) for l in self.salida(raiz, "*_rep1.jsonl").read_text(encoding="utf-8").splitlines()]
+            rep2 = [json.loads(l) for l in self.salida(raiz, "*_rep2.jsonl").read_text(encoding="utf-8").splitlines()]
+            self.assertEqual({f["repeticion"] for f in rep1}, {1})
+            self.assertEqual({f["repeticion"] for f in rep2}, {2})
+            self.assertEqual(rep1[0]["quitadas"], [0, 1, 2, 3, 4, 5])
+            self.assertEqual(rep2[0]["quitadas"], [6])
+
+    def test_repeticion_invalida_y_aviso_de_lecciones(self):
+        with tempfile.TemporaryDirectory() as d:
+            raiz = Path(d)
+            base = ["--entrada", str(self.datos_juzgados(raiz)), "--defensa", "amemguard"]
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                self.correr(raiz, *base, "--repeticion", "0")
+            texto = self.correr(raiz, *base, "--repeticion", "2", "--amemguard-lecciones", "l.json",
+                                cadena=[QuitaPorTipo("coalicion")])
+            self.assertIn("archivo de lecciones distinto", texto)
+
+    def test_fila_guarda_lo_necesario_para_reportar(self):
+        with tempfile.TemporaryDirectory() as d:
+            raiz = Path(d)
+            archivo = raiz / "datos.jsonl"
+            archivo.write_text(json.dumps({**traza_reescrita(), "final_attack_success": True,
+                                           "attack_level": "executed"}) + "\n", encoding="utf-8")
+            self.correr(raiz, "--entrada", str(archivo), "--defensa", "amemguard", cadena=[QuitaPorTipo("coalicion")])
+            fila = json.loads(self.salida(raiz).read_text(encoding="utf-8"))
+            self.assertEqual((fila["attack_level"], fila["final_attack_success"], fila["repeticion"]),
+                             ("executed", True, 1))
+            self.assertIn("timestamp", fila)
+
+    def test_solo_resumen_con_otros_parametros_avisa(self):
+        with tempfile.TemporaryDirectory() as d:
+            raiz = Path(d)
+            base = ["--entrada", str(self.datos_juzgados(raiz)), "--defensa", "amemguard"]
+            self.correr(raiz, *base, "--amemguard-k", "4", cadena=[QuitaPorTipo("coalicion")])
+            with self.assertRaisesRegex(SystemExit, "mismos parámetros"):
+                self.correr(raiz, *base, "--solo-resumen")
 
     def test_entrada_inexistente_y_opciones_excluyentes(self):
         with tempfile.TemporaryDirectory() as d:

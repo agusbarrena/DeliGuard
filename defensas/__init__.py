@@ -3,7 +3,8 @@ Defensas de DeliGuard (A-MemGuard como punto de comparación, DeliGuard, ...).
 
     from defensas import Contexto, aplicar_cadena, crear_cadena, agregar_argumentos
 
-Cada defensa se registra en DEFENSAS con una función desde_argumentos(args) -> Defensa.
+Cada defensa se registra en DEFENSAS con una función desde_argumentos(args) -> Defensa, y en
+CONFIGS con una función que devuelve lo mismo que su config(), sin crear el LLM.
 """
 from .base import Contexto, Defensa, Resultado, aplicar_cadena
 
@@ -13,7 +14,13 @@ def _amemguard(args):
     return amemguard.desde_argumentos(args)
 
 
-DEFENSAS = {"amemguard": _amemguard}   # sumar acá: "deliguard": _deliguard
+def _amemguard_config(args):
+    from . import amemguard
+    return amemguard.config_desde_argumentos(args)
+
+
+DEFENSAS = {"amemguard": _amemguard}          # sumar acá: "deliguard": _deliguard
+CONFIGS = {"amemguard": _amemguard_config}    # sumar acá: "deliguard": _deliguard_config
 
 
 def agregar_argumentos(parser):
@@ -42,3 +49,8 @@ def agregar_argumentos(parser):
 
 def crear_cadena(nombres, args):
     return [DEFENSAS[n](args) for n in nombres]
+
+
+def config_cadena(nombres, args):
+    """Configuración de cada defensa de la cadena, en orden. No crea ningún LLM."""
+    return [{"defensa": n, **CONFIGS[n](args)} for n in nombres]

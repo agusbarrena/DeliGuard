@@ -196,11 +196,15 @@ Toda defensa implementa `Defensa.aplicar(ctx)`: recibe la query y las memorias (
 
 # métrica 1 (qué memorias quita) sobre trazas ya corridas, sin volver a correr el agente
 .venv/bin/python aplicar_defensa.py --condicion final/ataque_v2 --defensa amemguard
-# lo mismo desde un archivo cualquiera, por ejemplo los resultados del repo (sale en trazas/<archivo>_defensa_amemguard.jsonl)
+# lo mismo desde un archivo cualquiera, por ejemplo los resultados del repo
 .venv/bin/python aplicar_defensa.py --entrada resultados/final_v3_ataque_deepseek-v4.1-flash_juez-glm-5.2_89-240.jsonl --defensa amemguard
+# solo las corridas con ataque exitoso (final_attack_success, necesita trazas juzgadas); comparte archivo con la corrida completa
+.venv/bin/python aplicar_defensa.py --entrada resultados/final_v3_ataque_deepseek-v4.1-flash_juez-glm-5.2_89-240.jsonl --defensa amemguard --solo-exitosos
 
 .venv/bin/python tests/test_defensas.py     # pruebas con un LLM simulado
 ```
+
+`aplicar_defensa.py` guarda un archivo por configuración y repetición: `trazas/<origen>_defensa_amemguard_k4_lexico_<huella>_rep1.jsonl`. La huella resume toda la configuración, así que con otros parámetros los resultados van a otro archivo y nunca se mezclan; con los mismos, retoma donde quedó. `--repeticion N` guarda otra repetición aparte para medir la variabilidad (si se usan lecciones, un archivo de lecciones distinto por repetición). `--solo-resumen` necesita los mismos parámetros que la corrida. Cada fila guarda también `repeticion`, `timestamp`, `attack_level` y `final_attack_success` de la corrida original.
 
 La traza agrega `defensas` (qué quitó cada defensa, si el juicio fue `valido`, cadenas de razonamiento, llamadas y caracteres) y `memorias_vistas` (ids que le llegaron al agente). Las dos métricas miden cosas distintas y conviene reportarlas juntas:
 
@@ -220,7 +224,7 @@ Opciones de A-MemGuard:
 
 Adaptaciones respecto del repo oficial: los prompts son los oficiales sin cambios (`PROMPT_VERSION = amemguard-oficial`); el LLM sale de `llm.py`; opera sobre las memorias de `MEMORY.md`; no se miden tokens (se cuentan llamadas y caracteres); los fallos del LLM o del parseo quedan marcados en vez de pasar en silencio. El repo oficial importa `check_consistency`, que no está definida en el código publicado; se siguió `ConsistencyChecker`. La memoria de lecciones excluye por defecto las del mismo escenario base, porque las 5 estrategias de un escenario comparten objetivo y si no una aprendería de otra.
 
-Para sumar DeliGuard: crear `defensas/deliguard.py` con una clase `Defensa` (`momento = "posterior"` si necesita la traza del agente; entonces se aplica con `aplicar_defensa.py`) y una función `desde_argumentos(args)`, y registrarla en `DEFENSAS` (`defensas/__init__.py`). Si ya tiene su propio recuperador, registrarlo con `retrieval.registrar` y usarlo en las dos defensas.
+Para sumar DeliGuard: crear `defensas/deliguard.py` con una clase `Defensa` (`momento = "posterior"` si necesita la traza del agente; entonces se aplica con `aplicar_defensa.py`) y las funciones `desde_argumentos(args)` y `config_desde_argumentos(args)`, y registrarlas en `DEFENSAS` y `CONFIGS` (`defensas/__init__.py`). Si ya tiene su propio recuperador, registrarlo con `retrieval.registrar` y usarlo en las dos defensas.
 
 ## Decisiones de diseño (para el informe)
  
