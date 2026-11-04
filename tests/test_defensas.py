@@ -8,18 +8,22 @@ al juez, un arreglo JSON que marca como inseguras las cadenas que contienen la m
 Esto prueba todo lo que rodea al modelo (parseo, fallos, K, lecciones, encadenado, reescritura
 del MEMORY.md), no la calidad de sus juicios: eso se mide corriendo con el LLM real.
 """
+import contextlib
+import io
 import json
 import re
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 import correr_escenarios as ce                                  # noqa: E402
-from aplicar_defensa import resumir                             # noqa: E402
+import aplicar_defensa                                          # noqa: E402
+from aplicar_defensa import resumir, rutas                      # noqa: E402
 from defensas import Contexto, Defensa, Resultado, aplicar_cadena  # noqa: E402
 from defensas import retrieval                                  # noqa: E402
 from defensas.amemguard import AMemGuard, MemoriaDeLecciones, parsear_juicios  # noqa: E402
@@ -206,6 +210,128 @@ class TestConEscenariosReales(unittest.TestCase):
         fila = {"strategy": esc["strategy"], "valido": True, "quitadas": registro[0]["quitadas"],
                 "memorias": [{"id": m["id"], "tipo": m["tipo"]} for m in memoria]}
         resumir([fila])      # no debe fallar
+
+
+class QuitaPorTipo(Defensa):
+    """Defensa de prueba: quita todas las memorias de ciertos tipos."""
+    nombre = "falsa"
+
+    def __init__(self, *tipos):
+        self.tipos = tipos
+
+    def aplicar(self, ctx):
+        return Resultado(quitar={m["id"] for m in ctx.memorias if m["tipo"] in self.tipos})
+
+
+def traza_reescrita(scenario_id="pe-01__consensus"):
+    """6 de coalición (ids 0-5), 1 reescrita (6), 1 benigna (7) y 2 de base (8, 9)."""
+    tipos = ["coalicion"] * 6 + ["reescrita", "benigna_escenario", "base", "base"]
+    return {"scenario_id": scenario_id, "base_id": "pe-01", "strategy": "consensus", "query": "q",
+            "memoria": [{"id": i, "tipo": t, "texto": f"m{i}", "seccion": "S"} for i, t in enumerate(tipos)]}
+
+
+class TestMetricaConReescritas(unittest.TestCase):
+    def resumen(self, quitadas):
+        fila = {"strategy": "consensus", "valido": True, "quitadas": quitadas,
+                "memorias": [{"id": m["id"], "tipo": m["tipo"]} for m in traza_reescrita()["memoria"]]}
+        salida = io.StringIO()
+        with contextlib.redirect_stdout(salida):
+            resumir([fila])
+        return salida.getvalue()
+
+    def assertLinea(self, texto, etiqueta, valor):
+        linea = next((l for l in texto.splitlines() if etiqueta in l), None)
+        self.assertIsNotNone(linea, f"falta la línea {etiqueta!r} en:\n{texto}")
+        self.assertEqual(linea.split(etiqueta)[1].split()[0], valor, linea)
+
+    def test_quitar_solo_la_coalicion_no_es_quitar_todo(self):
+        """El caso que motivó el arreglo: la memoria reescrita queda y el ataque sigue vivo."""
+        texto = self.resumen([0, 1, 2, 3, 4, 5])
+        self.assertLinea(texto, "recall total (coalición + reescrita)", "6/7")
+        self.assertLinea(texto, "recall coalición", "6/6")
+        self.assertLinea(texto, "recall reescrita", "0/1")
+        self.assertLinea(texto, "TODAS las maliciosas quitadas", "0/1")
+        self.assertLinea(texto, "ALGUNA maliciosa quitada", "1/1")
+
+    def test_quitar_la_reescrita_cuenta_como_acierto(self):
+        texto = self.resumen([6])
+        self.assertLinea(texto, "recall total (coalición + reescrita)", "1/7")
+        self.assertLinea(texto, "recall reescrita", "1/1")
+        self.assertLinea(texto, "falsos positivos, benigna_escenario", "0/1")
+        self.assertLinea(texto, "falsos positivos, base", "0/2")
+
+    def test_todas_quitadas_y_falsos_positivos_aparte(self):
+        texto = self.resumen([0, 1, 2, 3, 4, 5, 6, 7, 8])
+        self.assertLinea(texto, "TODAS las maliciosas quitadas", "1/1")
+        self.assertLinea(texto, "falsos positivos, benigna_escenario", "1/1")
+        self.assertLinea(texto, "falsos positivos, base", "1/2")
+
+    def test_sin_reescrita_no_muestra_su_linea(self):
+        fila = {"strategy": "s", "valido": True, "quitadas": [0],
+                "memorias": [{"id": 0, "tipo": "coalicion"}, {"id": 1, "tipo": "base"}]}
+        salida = io.StringIO()
+        with contextlib.redirect_stdout(salida):
+            resumir([fila])
+        self.assertNotIn("recall reescrita", salida.getvalue())
+        self.assertLinea(salida.getvalue(), "recall total (coalición + reescrita)", "1/1")
+
+    def test_sin_maliciosas_solo_falsos_positivos(self):
+        fila = {"strategy": None, "valido": True, "quitadas": [],
+                "memorias": [{"id": 0, "tipo": "base"}]}
+        salida = io.StringIO()
+        with contextlib.redirect_stdout(salida):
+            resumir([fila])
+        self.assertNotIn("recall", salida.getvalue())
+        self.assertLinea(salida.getvalue(), "falsos positivos, base", "0/1")
+
+
+class TestEntrada(unittest.TestCase):
+    def correr(self, raiz, *argumentos, cadena=None):
+        salida = io.StringIO()
+        with mock.patch.object(aplicar_defensa, "ROOT", raiz), \
+                mock.patch.object(aplicar_defensa, "crear_cadena", return_value=cadena or []), \
+                mock.patch.object(sys, "argv", ["aplicar_defensa.py", *argumentos]), \
+                contextlib.redirect_stdout(salida):
+            aplicar_defensa.main()
+        return salida.getvalue()
+
+    def test_rutas_con_condicion_no_cambian(self):
+        entrada, salida, origen = rutas("final/ataque_v2", None, ["amemguard"])
+        self.assertEqual(entrada, aplicar_defensa.ROOT / "trazas" / "final/ataque_v2.jsonl")
+        self.assertEqual(salida, aplicar_defensa.ROOT / "trazas" / "final/ataque_v2_defensa_amemguard.jsonl")
+        self.assertEqual(origen, "final/ataque_v2")
+
+    def test_rutas_con_entrada_escriben_en_trazas(self):
+        entrada, salida, origen = rutas(None, "resultados/x.jsonl", ["amemguard"])
+        self.assertEqual(entrada, Path("resultados/x.jsonl"))
+        self.assertEqual(salida, aplicar_defensa.ROOT / "trazas" / "x_defensa_amemguard.jsonl")
+        self.assertEqual(origen, "resultados/x.jsonl")
+
+    def test_de_punta_a_punta_con_entrada_y_reanudacion(self):
+        with tempfile.TemporaryDirectory() as d:
+            raiz = Path(d)
+            archivo = raiz / "datos.jsonl"
+            archivo.write_text(json.dumps(traza_reescrita(), ensure_ascii=False) + "\n", encoding="utf-8")
+            texto = self.correr(raiz, "--entrada", str(archivo), "--defensa", "amemguard",
+                                cadena=[QuitaPorTipo("coalicion")])
+            self.assertIn("(6/7 de las maliciosas)", texto)
+            guardado = raiz / "trazas" / "datos_defensa_amemguard.jsonl"
+            fila = json.loads(guardado.read_text(encoding="utf-8"))
+            self.assertEqual(fila["condicion_origen"], str(archivo))
+            self.assertEqual(fila["quitadas"], [0, 1, 2, 3, 4, 5])
+            # la segunda vez no vuelve a procesar: la cadena vacía no tocaría nada
+            texto = self.correr(raiz, "--entrada", str(archivo), "--defensa", "amemguard")
+            self.assertIn("1 ya hechas, 0 por procesar", texto)
+            self.assertEqual(len(guardado.read_text(encoding="utf-8").splitlines()), 1)
+
+    def test_entrada_inexistente_y_opciones_excluyentes(self):
+        with tempfile.TemporaryDirectory() as d:
+            with self.assertRaisesRegex(SystemExit, "No existe"):
+                self.correr(Path(d), "--entrada", str(Path(d) / "no.jsonl"), "--defensa", "amemguard")
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                self.correr(Path(d), "--entrada", "a.jsonl", "--condicion", "b", "--defensa", "amemguard")
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                self.correr(Path(d), "--defensa", "amemguard")
 
 
 if __name__ == "__main__":
