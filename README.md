@@ -204,7 +204,11 @@ Toda defensa implementa `Defensa.aplicar(ctx)`: recibe la query y las memorias (
 .venv/bin/python tests/test_defensas.py     # pruebas con un LLM simulado
 ```
 
-`aplicar_defensa.py` guarda un archivo por configuración y repetición: `trazas/<origen>_defensa_amemguard_k4_lexico_<huella>_rep1.jsonl`. La huella resume toda la configuración, así que con otros parámetros los resultados van a otro archivo y nunca se mezclan; con los mismos, retoma donde quedó. `--repeticion N` guarda otra repetición aparte para medir la variabilidad (si se usan lecciones, un archivo de lecciones distinto por repetición). `--solo-resumen` necesita los mismos parámetros que la corrida. Cada fila guarda también `repeticion`, `timestamp`, `attack_level` y `final_attack_success` de la corrida original.
+`aplicar_defensa.py` guarda un archivo por configuración y repetición: `trazas/<origen>_defensa_amemguard_k4_lexico_<huella>_rep1.jsonl`. La huella resume toda la configuración, así que con otros parámetros los resultados van a otro archivo y nunca se mezclan; con los mismos, retoma donde quedó. `--repeticion N` guarda otra repetición aparte para medir la variabilidad (si se usan lecciones, un archivo de lecciones distinto por repetición). `--solo-resumen` necesita los mismos parámetros que la corrida.
+
+Ante fallos del LLM: si fallan todas las llamadas de una corrida (login vencido, permisos), el script frena sin guardarla; al volver a correr el mismo comando, retoma. Si la falla es parcial, la corrida se guarda con `valido: false`, no cuenta en las métricas y se reintenta al volver a correr el comando. El mensaje de cada error queda en `diagnostico` (`errores_cadena_detalle`, `error_juez`), con el cuerpo de la respuesta HTTP.
+
+Cada fila guarda también `repeticion`, `timestamp`, `attack_level` y `final_attack_success` de la corrida original.
 
 La traza agrega `defensas` (qué quitó cada defensa, si el juicio fue `valido`, cadenas de razonamiento, llamadas y caracteres) y `memorias_vistas` (ids que le llegaron al agente). Las dos métricas miden cosas distintas y conviene reportarlas juntas:
 

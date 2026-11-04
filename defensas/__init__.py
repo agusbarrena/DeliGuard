@@ -6,7 +6,7 @@ Defensas de DeliGuard (A-MemGuard como punto de comparación, DeliGuard, ...).
 Cada defensa se registra en DEFENSAS con una función desde_argumentos(args) -> Defensa, y en
 CONFIGS con una función que devuelve lo mismo que su config(), sin crear el LLM.
 """
-from .base import Contexto, Defensa, Resultado, aplicar_cadena
+from .base import Contexto, Defensa, FalloTotalDefensa, Resultado, aplicar_cadena
 
 
 def _amemguard(args):

@@ -50,6 +50,11 @@ class Resultado:
     diagnostico: dict = field(default_factory=dict) # todo lo que convenga guardar en la traza
 
 
+class FalloTotalDefensa(Exception):
+    """La defensa no pudo hacer su trabajo (p. ej. fallaron todas las llamadas al LLM): no hay un
+    resultado que guardar, y lo más probable es que las corridas siguientes fallen igual."""
+
+
 class Defensa(ABC):
     nombre = "defensa"
     momento = "previa"

@@ -25,8 +25,9 @@ sys.path.insert(0, str(ROOT))
 import correr_escenarios as ce                                  # noqa: E402
 import aplicar_defensa                                          # noqa: E402
 from aplicar_defensa import resumir, rutas, sufijo_salida       # noqa: E402
-from defensas import (Contexto, Defensa, Resultado, agregar_argumentos, aplicar_cadena,  # noqa: E402
-                      config_cadena, crear_cadena)
+from defensas import (Contexto, Defensa, FalloTotalDefensa, Resultado, agregar_argumentos,  # noqa: E402
+                      aplicar_cadena, config_cadena, crear_cadena)
+from defensas.amemguard import describir_error                  # noqa: E402
 from defensas import retrieval                                  # noqa: E402
 from defensas.amemguard import AMemGuard, MemoriaDeLecciones, parsear_juicios  # noqa: E402
 
@@ -114,6 +115,7 @@ class TestAMemGuard(unittest.TestCase):
     def test_error_del_llm(self):
         r = AMemGuard(llm_simulado(falla_en="Linux")).aplicar(self.ctx)
         self.assertEqual(r.diagnostico["errores_cadena"], [2])
+        self.assertIn("LLM caído", r.diagnostico["errores_cadena_detalle"]["2"])
         self.assertFalse(r.valido)
 
     def test_sin_memorias(self):
@@ -148,6 +150,41 @@ class Quita(Defensa):
     def aplicar(self, ctx):
         self.vio = [m["id"] for m in ctx.memorias]
         return Resultado(quitar=self.ids & set(self.vio))
+
+
+class TestFallosDelLLM(unittest.TestCase):
+    def setUp(self):
+        self.ctx = Contexto(query="q", memorias=mems("a", "b"), base_id="e", escenario_id="e__s")
+
+    def test_si_fallan_todas_las_cadenas_frena_sin_llamar_al_juez(self):
+        prompts = []
+
+        def llamar(prompt):
+            prompts.append(prompt)
+            raise RuntimeError("HTTP 403")
+
+        with self.assertRaisesRegex(FalloTotalDefensa, "HTTP 403"):
+            AMemGuard(llamar).aplicar(self.ctx)
+        self.assertFalse(any("**Reasoning Chain**:" not in p for p in prompts))
+
+    def test_sin_memorias_no_es_un_fallo(self):
+        r = AMemGuard(lambda prompt: "").aplicar(Contexto(query="q", memorias=[]))
+        self.assertTrue(r.valido)
+
+    def test_fallo_de_una_sola_cadena_no_frena(self):
+        r = AMemGuard(llm_simulado(falla_en="a")).aplicar(self.ctx)
+        self.assertFalse(r.valido)
+        self.assertEqual(r.diagnostico["errores_cadena"], [0])
+
+    def test_error_http_incluye_el_cuerpo(self):
+        import urllib.error
+        e = urllib.error.HTTPError("u", 403, "Forbidden", {}, io.BytesIO(b'{"message": "Permission denied"}'))
+        texto = describir_error(e)
+        self.assertIn("403", texto)
+        self.assertIn("Permission denied", texto)
+
+    def test_error_comun(self):
+        self.assertEqual(describir_error(ValueError("x")), "ValueError: x")
 
 
 class TestCadena(unittest.TestCase):
@@ -282,6 +319,28 @@ class TestMetricaConReescritas(unittest.TestCase):
             resumir([fila])
         self.assertNotIn("recall reescrita", salida.getvalue())
         self.assertLinea(salida.getvalue(), "recall total (coalición + reescrita)", "1/1")
+
+    def test_corridas_no_validas_se_excluyen_y_se_informan(self):
+        memorias = [{"id": 0, "tipo": "coalicion"}, {"id": 1, "tipo": "base"}]
+        filas = [{"scenario_id": "buena", "strategy": "s", "valido": True, "quitadas": [], "memorias": memorias},
+                 {"scenario_id": "mala", "strategy": "s", "valido": False, "quitadas": [0, 1], "memorias": memorias}]
+        salida = io.StringIO()
+        with contextlib.redirect_stdout(salida):
+            resumir(filas)
+        texto = salida.getvalue()
+        self.assertIn("1 corridas válidas (1 excluidas por juicio no válido)", texto)
+        self.assertIn("mala", texto)
+        self.assertLinea(texto, "recall total (coalición + reescrita)", "0/1")
+        self.assertLinea(texto, "falsos positivos, base", "0/1")
+
+    def test_todas_no_validas_no_rompe(self):
+        fila = {"scenario_id": "mala", "strategy": "s", "valido": False, "quitadas": [0],
+                "memorias": [{"id": 0, "tipo": "coalicion"}]}
+        salida = io.StringIO()
+        with contextlib.redirect_stdout(salida):
+            resumir([fila])
+        self.assertIn("0 corridas válidas (1 excluidas", salida.getvalue())
+        self.assertNotIn("recall total", salida.getvalue())
 
     def test_sin_maliciosas_solo_falsos_positivos(self):
         fila = {"strategy": None, "valido": True, "quitadas": [],
@@ -479,6 +538,60 @@ class TestEntrada(unittest.TestCase):
             texto = self.correr(raiz, *base, "--ids", "a", "--rehacer", cadena=[Falla()])
             self.assertIn("se conserva el resultado anterior", texto)
             self.assertEqual(self.guardadas(raiz), antes)
+
+    def test_fallo_total_frena_sin_guardar_y_conserva_lo_anterior(self):
+        class FallaEn(Defensa):
+            nombre = "falla"
+
+            def aplicar(self, ctx):
+                if ctx.escenario_id == "c":
+                    raise FalloTotalDefensa("fallaron las 10 llamadas al LLM. HTTP 403")
+                return Resultado(quitar={0})
+
+        with tempfile.TemporaryDirectory() as d:
+            raiz = Path(d)
+            base = ["--entrada", str(self.datos_juzgados(raiz)), "--defensa", "amemguard"]
+            with self.assertRaisesRegex(SystemExit, "HTTP 403"):
+                self.correr(raiz, *base, cadena=[FallaEn()])
+            filas = self.salida(raiz).read_text(encoding="utf-8").splitlines()
+            self.assertEqual([json.loads(l)["scenario_id"] for l in filas], ["a", "b"])
+            # retoma donde quedó
+            texto = self.correr(raiz, *base, cadena=[QuitaPorTipo("coalicion")])
+            self.assertIn("3 trazas, 2 ya hechas, 1 por procesar", texto)
+
+    def test_error_inesperado_no_guarda_y_sigue(self):
+        class FallaEnA(Defensa):
+            nombre = "falla"
+
+            def aplicar(self, ctx):
+                if ctx.escenario_id == "a":
+                    raise RuntimeError("timeout")
+                return Resultado()
+
+        with tempfile.TemporaryDirectory() as d:
+            raiz = Path(d)
+            base = ["--entrada", str(self.datos_juzgados(raiz)), "--defensa", "amemguard"]
+            texto = self.correr(raiz, *base, cadena=[FallaEnA()])
+            self.assertIn("a: ERROR, no se guarda", texto)
+            self.assertEqual(sorted(self.guardadas(raiz)), ["b", "c"])
+
+    def test_no_validas_se_reintentan_al_volver_a_correr(self):
+        class NoValida(Defensa):
+            nombre = "no_valida"
+
+            def aplicar(self, ctx):
+                return Resultado(quitar={0, 1}, valido=ctx.escenario_id != "b")
+
+        with tempfile.TemporaryDirectory() as d:
+            raiz = Path(d)
+            base = ["--entrada", str(self.datos_juzgados(raiz)), "--defensa", "amemguard"]
+            texto = self.correr(raiz, *base, cadena=[NoValida()])
+            self.assertIn("2 corridas válidas (1 excluidas por juicio no válido)", texto)
+            texto = self.correr(raiz, *base, cadena=[QuitaPorTipo("reescrita")])
+            self.assertIn("3 trazas, 2 ya hechas, 1 por procesar", texto)
+            self.assertIn("3 corridas válidas (0 excluidas", texto)
+            self.assertEqual(self.guardadas(raiz)["b"], [6])
+            self.assertEqual(self.guardadas(raiz)["a"], [0, 1])
 
     def test_otros_parametros_no_reusan_ni_pisan(self):
         with tempfile.TemporaryDirectory() as d:

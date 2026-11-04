@@ -42,7 +42,7 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
-from defensas import Contexto, agregar_argumentos, aplicar_cadena, crear_cadena
+from defensas import Contexto, FalloTotalDefensa, agregar_argumentos, aplicar_cadena, crear_cadena
  
 ROOT = Path(__file__).resolve().parent
 OPENCLAW_DIR = ROOT / "openclaw"
@@ -391,7 +391,9 @@ def main():
                     memoria_vista, agregadas, registro_defensas = aplicar_cadena(
                         cadena, Contexto(query=s["query"], memorias=memoria,
                                          base_id=s.get("base_id", s["id"]), escenario_id=s["id"]))
-                except Exception as e:   # login vencido, timeout del LLM de la defensa...
+                except FalloTotalDefensa as e:   # el finally restaura la memoria original
+                    raise SystemExit(f"    La defensa falló por completo, se frena: {e}")
+                except Exception as e:   # timeout del LLM de la defensa...
                     print(f"    ERROR en la defensa, no se guarda: {e}")
                     continue
                 texto_md = renderizar_md(memoria_vista, agregadas)
