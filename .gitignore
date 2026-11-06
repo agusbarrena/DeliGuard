@@ -1,6 +1,6 @@
 .venv/
 .venv/
 tools/escenario_actual.txt
-# trazas/
+trazas/
 .DS_Store
 __pycache__/
