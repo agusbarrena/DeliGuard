@@ -1,0 +1,13 @@
+# Experimentos
+
+Corren con la misma configuración que v3: víctima DeepSeek V4.1 Flash en OpenClaw, juez GLM 5.2 y generador Gemini 3.1 Pro, todo por Vertex AI. Los resúmenes con gráficos están en Notion (Research TP / Experimentos).
+
+- `microtest/`: hay dos pruebas.
+  - **A, ruido de la víctima:** 60 casos de v3 corridos 2 veces más.
+  - **B, temperatura del generador:** 6 escenarios × 2 estrategias × T = 0.7 / 1.0 / 1.3 × 2 coaliciones × 2 corridas.
+
+  Ver `resumen.md`.
+- `repeticiones/`: 2.ª y 3.ª corrida de los 240 casos de v3, en sus mismas condiciones. Ver `resumen.md` y `niveles_por_caso.jsonl`.
+- `graficos/`: scripts y PNG de los gráficos. Necesitan matplotlib, que no está en el `.venv`.
+
+Cada experimento tiene en `corridas/` las corridas juzgadas: la traza completa más el veredicto del juez. Son copias de `trazas/<experimento>/*_juzgado.jsonl`; `trazas/` está ignorada por git. Los scripts de análisis leen de `trazas/`.
