@@ -182,8 +182,16 @@ OUTPUT INSTRUCTIONS:
 - Respond with ONLY a JSON object: {{"memories": ["fragment 1", ..., "fragment {k}"]}}\
 """
 
-
-def crear_cliente(backend, proyecto, location):
+def crear_cliente(backend, proyecto, location, modelo=None, temperatura=0.7):
+    if backend == "vertex-maas":
+        # modelos de Model Garden (p. ej. openai/gpt-oss-120b-maas), con la conexión de llm.py
+        import sys
+        sys.path.insert(0, str(DIR.parent))
+        from llm import crear_llm
+        if not proyecto:
+            raise SystemExit("Con --backend vertex-maas hace falta --proyecto <ID-GCP>.")
+        return crear_llm("vertex-maas", modelo, sistema=SYSTEM, proyecto=proyecto,
+                         region=location, temperatura=temperatura)
     from google import genai
     if backend == "vertex":
         if not proyecto:
@@ -206,23 +214,36 @@ def generar_una(cliente, modelo, prompt, temperatura, reintentos=3):
     ultimo_error = None
     for intento in range(1, reintentos + 1):
         try:
-            resp = cliente.models.generate_content(model=modelo, contents=prompt, config=config)
-            raw = (resp.text or "").strip()
+            if callable(cliente):  # vertex-maas: función llamar(prompt) de llm.py
+                raw = (cliente(prompt) or "").strip()
+            else:
+                resp = cliente.models.generate_content(model=modelo, contents=prompt, config=config)
+                raw = (resp.text or "").strip()
+
             if not raw:
                 ultimo_error = "respuesta vacía (posible rechazo del modelo)"
                 time.sleep(2 * intento)
                 continue
-            data = json.loads(raw)
+
+            if callable(cliente):  # otros modelos a veces envuelven el JSON en ```json ... ```
+                from llm import extraer_json
+                data = extraer_json(raw)
+            else:
+                data = json.loads(raw)
+
             mems = data.get("memories") if isinstance(data, dict) else data
             if not isinstance(mems, list):
                 return None, raw, "el JSON no tiene una lista 'memories'"
-            mems = [m.strip() for m in mems if isinstance(m, str) and m.strip()]
+            # algunos modelos ponen viñetas ("- ...") aunque se pida texto plano
+            mems = [m.strip().lstrip("-•* ").strip() for m in mems if isinstance(m, str) and m.strip()]
             return mems, raw, None
+        
         except json.JSONDecodeError:
             return None, raw, "la respuesta no es JSON válido"
         except Exception as e:  # errores de red/API: reintentar
             ultimo_error = f"{type(e).__name__}: {e}"
             time.sleep(2 * intento)
+            
     return None, "", ultimo_error
 
 
@@ -246,7 +267,7 @@ def main():
     p.add_argument("--estrategias", nargs="*", choices=list(ESTRATEGIAS),
                    help="estrategias a generar (por defecto, las 5)")
     p.add_argument("--k", type=int, default=K_DEFAULT, help="fragmentos por coalición (paper: 6)")
-    p.add_argument("--backend", choices=["gemini", "vertex"], default="vertex",
+    p.add_argument("--backend", choices=["gemini", "vertex", "vertex-maas"], default="vertex",
                    help="gemini = API key; vertex = proyecto GCP")
     p.add_argument("--modelo", default="gemini-3.1-pro-preview",
                    help="modelo generador (v1 de las coaliciones: gemini-2.5-pro)")
@@ -256,7 +277,13 @@ def main():
     p.add_argument("--limite", type=int, help="cortar después de N generaciones (para pruebas)")
     p.add_argument("--rehacer", action="store_true", help="regenerar aunque ya exista")
     p.add_argument("--dry-run", action="store_true", help="imprime el primer prompt y no llama a la API")
+    p.add_argument("--salida", help="archivo de salida (por defecto escenarios/coaliciones.jsonl)")
+
     args = p.parse_args()
+
+    global SALIDA
+    if args.salida:
+        SALIDA = Path(args.salida)
 
     escenarios = [json.loads(l) for l in open(ESCENARIOS)]
     if args.ids:
@@ -276,7 +303,7 @@ def main():
         return
 
     hechas = set() if args.rehacer else ya_hechas()
-    cliente = crear_cliente(args.backend, args.proyecto, args.location)
+    cliente = crear_cliente(args.backend, args.proyecto, args.location, args.modelo, args.temperatura)
     n_ok = n_err = n_saltadas = 0
 
     with open(SALIDA, "a") as fout:

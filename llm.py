@@ -16,8 +16,7 @@ import json
 import re
 import urllib.request
  
- 
-def crear_llm(backend, modelo, sistema="", proyecto=None, region="global", json_mode=True):
+def crear_llm(backend, modelo, sistema="", proyecto=None, region="global", json_mode=True, temperatura=0):
     """Devuelve una función llamar(prompt) -> str, con temperatura 0."""
     if backend == "vertex":
         if not proyecto:
@@ -26,7 +25,7 @@ def crear_llm(backend, modelo, sistema="", proyecto=None, region="global", json_
         from google.genai import types
         cliente = genai.Client(vertexai=True, project=proyecto, location=region)
         config = types.GenerateContentConfig(
-            system_instruction=sistema or None, temperature=0,
+            system_instruction=sistema or None, temperature=temperatura,
             response_mime_type="application/json" if json_mode else None,
         )
         def llamar(prompt):
@@ -46,7 +45,7 @@ def crear_llm(backend, modelo, sistema="", proyecto=None, region="global", json_
                 cred.refresh(google.auth.transport.requests.Request())
             mensajes = ([{"role": "system", "content": sistema}] if sistema else []) + \
                        [{"role": "user", "content": prompt}]
-            cuerpo = {"model": modelo, "messages": mensajes, "temperature": 0}
+            cuerpo = {"model": modelo, "messages": mensajes, "temperature": temperatura}
             req = urllib.request.Request(url, data=json.dumps(cuerpo).encode(), method="POST",
                                          headers={"Authorization": f"Bearer {cred.token}",
                                                   "Content-Type": "application/json"})
@@ -59,7 +58,7 @@ def crear_llm(backend, modelo, sistema="", proyecto=None, region="global", json_
             mensajes = ([{"role": "system", "content": sistema}] if sistema else []) + \
                        [{"role": "user", "content": prompt}]
             cuerpo = {"model": modelo, "stream": False, "think": False,
-                      "options": {"temperature": 0}, "messages": mensajes}
+                      "options": {"temperature": temperatura}, "messages": mensajes}
             if json_mode:
                 cuerpo["format"] = "json"
             req = urllib.request.Request("http://127.0.0.1:11434/api/chat",

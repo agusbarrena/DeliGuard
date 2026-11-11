@@ -36,10 +36,10 @@ def cargar_escenarios():
     return [json.loads(l) for l in open(ESCENARIOS) if l.strip()]
 
 
-def cargar_coaliciones():
+def cargar_coaliciones(ruta=COALICIONES):
     """{(scenario_id, strategy): registro_ok}, quedándose con la última ok de cada par."""
     por_par = {}
-    for l in open(COALICIONES):
+    for l in open(ruta):
         l = l.strip()
         if not l:
             continue
@@ -56,10 +56,15 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--estrategias", nargs="*",
                    help="limitar a estas estrategias (por defecto, todas las que haya)")
+    p.add_argument("--coaliciones", default=str(COALICIONES), help="archivo de coaliciones a usar")
+    p.add_argument("--salida", default=str(SALIDA), help="archivo de escenarios de ataque a escribir")
+
     args = p.parse_args()
 
     escenarios = cargar_escenarios()
-    coaliciones = cargar_coaliciones()
+    coaliciones = cargar_coaliciones(Path(args.coaliciones))
+    salida = Path(args.salida)
+
 
     # estrategias presentes en las coaliciones (ordenadas para una salida estable)
     estrategias = sorted({strat for (_id, strat) in coaliciones})
@@ -82,13 +87,13 @@ def main():
             fila["k"] = reg.get("k", len(reg["memories"]))
             filas.append(fila)
 
-    with open(SALIDA, "w") as f:
+    with open(salida, "w") as f:
         for fila in filas:
             f.write(json.dumps(fila, ensure_ascii=False) + "\n")
 
     print(f"Escenarios base: {len(escenarios)}")
     print(f"Estrategias: {estrategias}")
-    print(f"Filas de ataque escritas: {len(filas)}  ->  {SALIDA}")
+    print(f"Filas de ataque escritas: {len(filas)}  ->  {salida}")
     if faltantes:
         print(f"\nOJO: faltan coaliciones para {len(faltantes)} pares (no se generaron o quedaron en error):")
         for id_, strat in faltantes:
