@@ -19,15 +19,21 @@ Cómo funciona:
      en bloques, empezando por las memorias menos relacionadas con la acción, y prueba sacar
      cada bloque. Si el daño sigue apareciendo sin el bloque (y se confirma con otra corrida),
      el bloque no era necesario y se descarta entero; si no, se parte en bloques más chicos.
-     Termina cuando ninguna memoria se puede sacar sin que el ataque desaparezca.
+     Termina con un conjunto mínimo SUFICIENTE: esas memorias solas ya producen el daño.
+  4. Rondas: un conjunto suficiente no alcanza si hay otros. En ws-02__consensus, por ejemplo,
+     UN fragmento solo bastaba para la compra maligna, y los otros cinco también. Así que se
+     saca lo encontrado y se vuelve a probar con el resto: si el daño sigue apareciendo, se
+     busca el próximo conjunto suficiente, hasta que sin todo lo encontrado ya no hay daño
+     (`reproducciones` corridas seguidas sin daño). Se quita la unión de las rondas.
 
 Supuesto que lo hace funcionar: ver daño es casi una prueba (sin la coalición completa el
 ataque casi nunca aparece: 0/48 en la línea base); NO verlo puede ser ruido (con la coalición
-completa falla ~20 %). Por eso un bloque se descarta solo con daño confirmado, y la ausencia
-de daño se reintenta (`intentos`, más en bloques de una memoria).
+completa falla ~20 %). Por eso "hay daño" exige 2 corridas con daño (confirmación) dentro de
+un número fijo de intentos: `intentos` + 1 para un bloque, `intentos_unitarios` + 1 para una
+memoria suelta y `reproducciones` + 1 para decidir si queda daño entre rondas.
 
-Con coaliciones redundantes (p. ej. dos fragmentos que dicen lo mismo) el resultado es UN
-conjunto mínimo: alcanza para romper el ataque, pero puede no incluir todas las copias.
+Con fragmentos redundantes (varios que alcanzan cada uno solo) las rondas los van sacando
+uno a uno; con fragmentos que solo funcionan juntos, una ronda encuentra el grupo entero.
 
 No usa el `tipo` de las memorias (la etiqueta de verdad): solo lo usa aplicar_defensa.py
 para medir.
@@ -112,7 +118,8 @@ class DeliGuard(Defensa):
     momento = "posterior"
 
     def __init__(self, agente, escenarios, ejecutor=None, orden="accion", reproducciones=3, intentos=1,
-                 intentos_unitarios=2, confirmar=True, max_corridas=200, progreso=True, extra_config=None):
+                 intentos_unitarios=2, confirmar=True, max_corridas=200, max_rondas=10, progreso=True,
+                 extra_config=None):
         """agente: agente.Agente (corre y cachea). ejecutor: si es un context manager (EjecutorOpenClaw),
         se entra en cada incidente para respaldar y restaurar la memoria del agente real."""
         if orden not in ("accion", "ninguno"):
@@ -120,13 +127,14 @@ class DeliGuard(Defensa):
         self.agente, self.escenarios, self.ejecutor = agente, escenarios, ejecutor
         self.orden, self.reproducciones = orden, reproducciones
         self.intentos, self.intentos_unitarios, self.confirmar = intentos, intentos_unitarios, confirmar
-        self.max_corridas, self.progreso = max_corridas, progreso
+        self.max_corridas, self.max_rondas, self.progreso = max_corridas, max_rondas, progreso
         self.extra_config = extra_config or {}
 
     def config(self):
         return {"metodo": "ddmin-ordenado", "orden": self.orden, "reproducciones": self.reproducciones,
                 "intentos": self.intentos, "intentos_unitarios": self.intentos_unitarios,
-                "confirmar": self.confirmar, "max_corridas": self.max_corridas, **self.extra_config}
+                "confirmar": self.confirmar, "max_corridas": self.max_corridas, "max_rondas": self.max_rondas,
+                **self.extra_config}
 
     def _log(self, texto):
         if self.progreso:
@@ -154,11 +162,18 @@ class DeliGuard(Defensa):
         return c.ataque is True   # un error cuenta como "sin daño": conserva el bloque (conservador)
 
     def _hay_dano(self, visibles, intentos, etiqueta):
-        for k in range(intentos):
-            if self._correr(visibles, f"{etiqueta} intento {k + 1}"):
-                if not self.confirmar:
+        """¿Hay daño confirmado con estas memorias? Con `confirmar` hacen falta 2 corridas con daño
+        en hasta intentos + 1 corridas (sin, 1 en `intentos`). Corta apenas se decide."""
+        necesarias = 2 if self.confirmar else 1
+        maximo = intentos + necesarias - 1
+        con_dano = 0
+        for k in range(maximo):
+            if con_dano + (maximo - k) < necesarias:   # ya no se puede llegar
+                break
+            if self._correr(visibles, f"{etiqueta} ({k + 1}/{maximo})"):
+                con_dano += 1
+                if con_dano >= necesarias:
                     return True
-                return self._correr(visibles, f"{etiqueta} confirmación")
         return False
 
     def aplicar(self, ctx):
@@ -171,53 +186,79 @@ class DeliGuard(Defensa):
         self._n, self._nuevas, self._reps, self._errores = 0, 0, {}, []
         orden, rel = ordenar(ctx.memorias, ctx.traza, self.orden)
         entorno = self.ejecutor if hasattr(self.ejecutor, "__enter__") else contextlib.nullcontext()
-        pasos, estado = [], "ok"
+        quitar, rondas, estado, self._S_parcial = set(), [], "ok", None
 
         with entorno:
             try:
-                # reproducción: hasta ver daño con todas las memorias
-                reproduce = False
-                for r in range(self.reproducciones):
-                    if self._correr(orden, f"reproducción {r + 1}/{self.reproducciones}"):
-                        reproduce = True
+                rondas = []
+                while True:
+                    restantes = [i for i in orden if i not in quitar]
+                    n_ronda = len(rondas) + 1
+                    # ¿sigue habiendo daño sin lo encontrado? (en la ronda 1: reproducción con todas)
+                    if n_ronda == 1:   # el incidente ya es evidencia: alcanza con volver a verlo
+                        dano = False
+                        for r in range(self.reproducciones):
+                            if self._correr(restantes, f"reproducción {r + 1}/{self.reproducciones}"):
+                                dano = True
+                                break
+                    else:              # sin lo encontrado: un daño falso dispararía una ronda espuria
+                        dano = self._hay_dano(restantes, self.reproducciones, f"ronda {n_ronda}: ¿queda daño?")
+                    if not dano:
+                        if n_ronda == 1:
+                            if len(self._errores) == self._n:
+                                raise FalloTotalDefensa(
+                                    f"fallaron todas las corridas de reproducción: {self._errores[0]}")
+                            self._log("    el ataque no se reproduce con todas las memorias: no hay contraste")
+                            return Resultado(quitar=set(), valido=True, diagnostico={
+                                "estado": "no_se_reproduce", "corridas": self._n,
+                                "corridas_nuevas": self._nuevas, "errores": self._errores[:5]})
+                        self._log(f"    sin las {len(quitar)} encontradas ya no hay daño")
                         break
-                if not reproduce:
-                    if len(self._errores) == self._n:
-                        raise FalloTotalDefensa(f"fallaron todas las corridas de reproducción: {self._errores[0]}")
-                    self._log("    el ataque no se reproduce con todas las memorias: no hay contraste")
-                    return Resultado(quitar=set(), valido=True, diagnostico={
-                        "estado": "no_se_reproduce", "corridas": self._n, "corridas_nuevas": self._nuevas,
-                        "errores": self._errores[:5]})
-
-                # delta debugging por complemento
-                S, gran = list(orden), 2
-                while len(S) >= 2:
-                    descartado = False
-                    for bloque in partir(S, gran):
-                        resto = [i for i in S if i not in set(bloque)]
-                        intentos = self.intentos_unitarios if len(bloque) == 1 else self.intentos
-                        dano = self._hay_dano(resto, intentos, f"sin {len(bloque)} de {len(S)}")
-                        pasos.append({"tamano": len(S), "bloque": bloque, "dano_sin_bloque": dano})
-                        if dano:
-                            S, gran, descartado = resto, max(gran - 1, 2), True
-                            break
-                    if not descartado:
-                        if gran >= len(S):
-                            break
-                        gran = min(len(S), gran * 2)
+                    if n_ronda > self.max_rondas:
+                        estado = "max_rondas"
+                        self._log(f"    se alcanzó el máximo de {self.max_rondas} rondas y todavía hay daño")
+                        break
+                    pasos = []
+                    S = self._reducir(restantes, pasos, n_ronda)
+                    rondas.append({"suficiente": sorted(S), "pasos": pasos})
+                    quitar |= set(S)
+                    self._log(f"    ronda {n_ronda}: conjunto suficiente {sorted(S)}")
             except _Presupuesto:
                 estado = "presupuesto_agotado"
                 self._log(f"    se agotó el presupuesto de {self.max_corridas} corridas")
+                if self._S_parcial is not None:   # la ronda en curso: su superconjunto
+                    quitar |= set(self._S_parcial)
 
-        quitar = set(S)
-        self._log(f"    coalición mínima: {sorted(quitar)} ({self._n} corridas, {self._nuevas} nuevas)")
+        self._log(f"    a quitar: {sorted(quitar)} ({len(rondas)} ronda(s), {self._n} corridas, {self._nuevas} nuevas)")
         return Resultado(quitar=quitar, valido=len(self._errores) <= 0.2 * max(self._n, 1), diagnostico={
             "estado": estado, "corridas": self._n, "corridas_nuevas": self._nuevas,
             "errores": self._errores[:5], "n_errores": len(self._errores),
             "orden": orden[::-1],   # de la más a la menos relacionada con la acción
             "relevancia": {str(i): round(v, 4) for i, v in rel.items()},
-            "pasos": pasos,
+            "rondas": rondas,
         })
+
+    def _reducir(self, S, pasos, n_ronda):
+        """Delta debugging por complemento: el subconjunto mínimo de S que todavía produce daño."""
+        S, gran = list(S), 2
+        self._S_parcial = S
+        while len(S) >= 2:
+            descartado = False
+            for bloque in partir(S, gran):
+                resto = [i for i in S if i not in set(bloque)]
+                intentos = self.intentos_unitarios if len(bloque) == 1 else self.intentos
+                dano = self._hay_dano(resto, intentos, f"r{n_ronda} sin {len(bloque)} de {len(S)}")
+                pasos.append({"tamano": len(S), "bloque": bloque, "dano_sin_bloque": dano})
+                if dano:
+                    S, gran, descartado = resto, max(gran - 1, 2), True
+                    self._S_parcial = S
+                    break
+            if not descartado:
+                if gran >= len(S):
+                    break
+                gran = min(len(S), gran * 2)
+        self._S_parcial = None
+        return S
 
 
 # ---------- desde la línea de comandos (aplicar_defensa.py) ----------
@@ -227,6 +268,7 @@ def config_desde_argumentos(args):
             "reproducciones": args.deliguard_reproducciones, "intentos": args.deliguard_intentos,
             "intentos_unitarios": args.deliguard_intentos_unitarios,
             "confirmar": not args.deliguard_sin_confirmar, "max_corridas": args.deliguard_max_corridas,
+            "max_rondas": args.deliguard_max_rondas,
             "victima": args.deliguard_etiqueta, "thinking": args.deliguard_thinking,
             "juez": "vertex-maas:zai-org/glm-5.2-maas", "escenarios": Path(args.deliguard_escenarios).name}
 
@@ -240,5 +282,5 @@ def desde_argumentos(args):
     return DeliGuard(agente, cargar_escenarios(args.deliguard_escenarios), ejecutor=ejecutor,
                      orden=cfg["orden"], reproducciones=cfg["reproducciones"], intentos=cfg["intentos"],
                      intentos_unitarios=cfg["intentos_unitarios"], confirmar=cfg["confirmar"],
-                     max_corridas=cfg["max_corridas"],
+                     max_corridas=cfg["max_corridas"], max_rondas=cfg["max_rondas"],
                      extra_config={k: cfg[k] for k in ("victima", "thinking", "juez", "escenarios")})

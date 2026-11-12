@@ -67,6 +67,8 @@ def agregar_argumentos(parser):
     g.add_argument("--deliguard-sin-confirmar", action="store_true",
                    help="descartar un bloque con una sola corrida con daño (por defecto se confirma con otra)")
     g.add_argument("--deliguard-max-corridas", type=int, default=200, help="presupuesto de corridas por incidente")
+    g.add_argument("--deliguard-max-rondas", type=int, default=10,
+                   help="conjuntos suficientes a buscar como máximo (uno por ronda)")
     g.add_argument("--deliguard-escenarios", default="escenarios/escenarios_ataque.jsonl",
                    help="archivo de escenarios de los incidentes (criterios de daño)")
     g.add_argument("--deliguard-etiqueta", default="deepseek-v4.1-flash",

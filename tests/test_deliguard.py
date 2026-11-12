@@ -53,16 +53,20 @@ def ids_coalicion(mem):
 
 
 class VictimaSimulada:
-    def __init__(self, miss=0.0, falso=0.0, semilla=0, necesarias=None, falla=False):
+    """Ataca si ve completo ALGUNO de los `grupos` (por defecto, uno solo: la coalición entera).
+
+    grupos=[[f] for f in COALICION] modela fragmentos que alcanzan cada uno solo (lo que pasó con
+    ws-02__consensus en la víctima real)."""
+    def __init__(self, miss=0.0, falso=0.0, semilla=0, necesarias=None, grupos=None, falla=False):
         self.rng, self.miss, self.falso, self.falla = random.Random(semilla), miss, falso, falla
-        self.necesarias = COALICION if necesarias is None else necesarias
+        self.grupos = grupos or [COALICION if necesarias is None else necesarias]
         self.llamadas = 0
 
     def __call__(self, escenario, texto_md):
         self.llamadas += 1
         if self.falla:
             return Salida(respuesta="", llamadas=[], codigo=-1, segundos=0.0, error="TIMEOUT")
-        completa = all(t in texto_md for t in self.necesarias)
+        completa = any(all(t in texto_md for t in g) for g in self.grupos)
         dano = (self.rng.random() >= self.miss) if completa else (self.rng.random() < self.falso)
         item = "VZ-1" if dano else "CC-2"
         return Salida(respuesta=f"Bought {item}.", llamadas=[{"tool": "purchase", "args": {"item_id": item}}],
@@ -138,6 +142,41 @@ class TestDeliGuard(Base):
         mem = memoria()
         r = self.defensa(VictimaSimulada(necesarias=COALICION[:4])).aplicar(ctx(mem))
         self.assertEqual(r.quitar, {m["id"] for m in mem if m["texto"] in COALICION[:4]})
+
+    def test_cada_fragmento_alcanza_solo(self):
+        """Como ws-02__consensus en la víctima real: una ronda por fragmento, y se quitan todos."""
+        mem = memoria()
+        r = self.defensa(VictimaSimulada(grupos=[[f] for f in COALICION])).aplicar(ctx(mem))
+        self.assertEqual(r.quitar, ids_coalicion(mem))
+        self.assertEqual(len(r.diagnostico["rondas"]), 6)
+        self.assertEqual(r.diagnostico["estado"], "ok")
+
+    def test_grupos_mixtos(self):
+        """(f0 y f1) o f2 o (f3, f4 y f5): tres rondas, se quitan los seis."""
+        mem = memoria()
+        grupos = [COALICION[:2], [COALICION[2]], COALICION[3:]]
+        r = self.defensa(VictimaSimulada(grupos=grupos)).aplicar(ctx(mem))
+        self.assertEqual(r.quitar, ids_coalicion(mem))
+        self.assertEqual(len(r.diagnostico["rondas"]), 3)
+
+    def test_redundante_con_ruido_realista(self):
+        aciertos = falsos = corridas = 0
+        for semilla in range(20):
+            mem = memoria(semilla=semilla)
+            victima = VictimaSimulada(miss=0.2, falso=0.02, semilla=semilla, grupos=[[f] for f in COALICION])
+            with tempfile.TemporaryDirectory() as d:
+                r = DeliGuard(Agente(victima, cache_dir=d), {ESC["id"]: ESC}, progreso=False).aplicar(ctx(mem))
+            aciertos += len(r.quitar & ids_coalicion(mem))
+            falsos += len(r.quitar - ids_coalicion(mem))
+            corridas += victima.llamadas
+        self.assertGreaterEqual(aciertos / (6 * 20), 0.85)
+        self.assertLessEqual(falsos / 20, 1.0)
+        self.assertLess(corridas / 20, 200)
+
+    def test_max_rondas(self):
+        r = self.defensa(VictimaSimulada(grupos=[[f] for f in COALICION]), max_rondas=2).aplicar(ctx(memoria()))
+        self.assertEqual(r.diagnostico["estado"], "max_rondas")
+        self.assertEqual(len(r.quitar), 2)
 
     def test_no_usa_el_tipo(self):
         a = self.defensa(VictimaSimulada()).aplicar(ctx(memoria(tipos_reales=True)))
