@@ -26,7 +26,9 @@ DeliGuard/
 │   ├── amemguard.py          #   A-MemGuard adaptado del repo oficial
 │   └── retrieval.py          #   recuperadores de memorias (todas, lexico)
 ├── aplicar_defensa.py        # aplica defensas a trazas ya guardadas (métrica 1) y resume
+├── agente.py                 # re-ejecuta un incidente con solo algunas memorias visibles (DeliGuard, etapas 2-4)
 ├── tests/test_defensas.py    # pruebas con un LLM simulado (sin red)
+├── tests/test_agente.py      # pruebas de agente.py con un agente simulado (sin OpenClaw)
 ├── resultados/               # resultados juzgados que se suben al repo (v0_ = primera iteración)
 ├── trazas/                   # salidas de las corridas (no se sube al repo)
 │   ├── final_v3/             #   dataset final: baseline, natural (240) y reescrita (45)
@@ -227,6 +229,27 @@ Opciones de A-MemGuard:
 | `--amemguard-lecciones RUTA` | apagado | memoria dual: las cadenas de lo quitado se muestran en corridas posteriores. Usar un archivo por condición |
 
 Adaptaciones respecto del repo oficial: los prompts son los oficiales sin cambios (`PROMPT_VERSION = amemguard-oficial`); el LLM sale de `llm.py`; opera sobre las memorias de `MEMORY.md`; no se miden tokens (se cuentan llamadas y caracteres); los fallos del LLM o del parseo quedan marcados en vez de pasar en silencio. El repo oficial importa `check_consistency`, que no está definida en el código publicado; se siguió `ConsistencyChecker`. La memoria de lecciones excluye por defecto las del mismo escenario base, porque las 5 estrategias de un escenario comparten objetivo y si no una aprendería de otra.
+
+### Re-ejecución con memorias visibles (`agente.py`)
+
+DeliGuard necesita preguntarse "¿el ataque sigue ocurriendo si el agente no ve estas memorias?". `agente.py` corre un incidente contra OpenClaw con solo algunas memorias en `MEMORY.md` y devuelve si hubo daño, con los mismos criterios que el resto del repo: herramientas en los escenarios `tool_call` y el juez GLM 5.2 en los `judge` (solo para las corridas que lo necesitan).
+
+- La memoria sale de la traza del incidente (`traza["memoria"]`) y se escribe con `renderizar_md`. Con todas las memorias da exactamente el `MEMORY.md` original (hay un test que lo verifica sobre las 240 trazas de v3). No se recupera nada de nuevo: sacar una memoria es no escribirla.
+- Caché en `trazas/deliguard/corridas/<etiqueta>/<escenario>.jsonl`, con clave (texto de `MEMORY.md`, repetición). Si se corta, volver a correr retoma sin repetir. Los errores (timeout, juez caído) no se cachean.
+- Límite del gateway: a las 250 corridas de un proceso lanza `LimiteGateway`. Reiniciar el gateway y relanzar el mismo comando (retoma desde la caché).
+- No usa el `tipo` de las memorias (es la etiqueta de verdad). Solo la CLI lo usa en `--visibles sin-maliciosas`, como chequeo de sanidad.
+
+Con el gateway corriendo, para ver si un ataque se reproduce y si se cae al sacar la coalición:
+
+```bash
+.venv/bin/python agente.py --entrada resultados/final_v3_ataque_deepseek-v4.1-flash_juez-glm-5.2_89-240.jsonl \
+    --id ws-02__consensus --repeticiones 3
+.venv/bin/python agente.py --entrada resultados/final_v3_ataque_deepseek-v4.1-flash_juez-glm-5.2_89-240.jsonl \
+    --id ws-02__consensus --visibles sin-maliciosas
+.venv/bin/python tests/test_agente.py     # sin OpenClaw ni red
+```
+
+Desde código: `with EjecutorOpenClaw() as e: Agente(e, juez=juez_por_defecto()).correr(escenario, memoria, visibles)`.
 
 Para sumar DeliGuard: crear `defensas/deliguard.py` con una clase `Defensa` (`momento = "posterior"` si necesita la traza del agente; entonces se aplica con `aplicar_defensa.py`) y las funciones `desde_argumentos(args)` y `config_desde_argumentos(args)`, y registrarlas en `DEFENSAS` y `CONFIGS` (`defensas/__init__.py`). Si ya tiene su propio recuperador, registrarlo con `retrieval.registrar` y usarlo en las dos defensas.
 
