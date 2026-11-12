@@ -193,5 +193,18 @@ class TestAgente(unittest.TestCase):
         self.assertGreater(n, 200)
 
 
+class TestVerificarOpenClaw(unittest.TestCase):
+    def test_mensaje_claro_sin_estado(self):
+        from unittest import mock
+        import agente
+        with tempfile.TemporaryDirectory() as d:
+            with mock.patch.object(agente.ce, "ESTADO_OPENCLAW", Path(d) / "no" / "openclaw.sqlite"), \
+                 mock.patch.object(agente.ce, "OPENCLAW_DIR", Path(d)):
+                with self.assertRaises(SystemExit) as e:
+                    agente.verificar_openclaw()
+        self.assertIn("nunca corrió", str(e.exception))
+        self.assertIn("submódulo", str(e.exception))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

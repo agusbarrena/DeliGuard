@@ -38,6 +38,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import uuid
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
@@ -94,6 +95,20 @@ class Corrida:
 
 # ---------- ejecutores ----------
 
+def verificar_openclaw():
+    """Falla con un mensaje claro si OpenClaw no está instalado o configurado en este entorno."""
+    faltan = []
+    if not (ce.OPENCLAW_DIR / "package.json").exists():
+        faltan.append(f"el submódulo {ce.OPENCLAW_DIR} está vacío (git submodule update --init --depth 1)")
+    if not ce.ESTADO_OPENCLAW.exists():
+        faltan.append(f"no existe {ce.ESTADO_OPENCLAW}: OpenClaw nunca corrió en este entorno "
+                      "(pnpm install && pnpm build, pnpm openclaw onboard y la configuración del README)")
+    if faltan:
+        raise SystemExit("OpenClaw no está listo en este entorno:\n  - " + "\n  - ".join(faltan) +
+                         "\nVer la sección Setup del README. El gateway tiene que estar corriendo "
+                         "(cd openclaw && pnpm openclaw gateway run).")
+
+
 class EjecutorOpenClaw:
     """Corre el agente real. Usar como context manager: respalda y restaura la memoria."""
 
@@ -102,6 +117,7 @@ class EjecutorOpenClaw:
         self.respaldo = None
 
     def __enter__(self):
+        verificar_openclaw()
         self.respaldo = ce.respaldar_memoria()
         ce.frenar_si_memoria_no_confiable()
         return self
@@ -283,7 +299,8 @@ def main():
     p.add_argument("--thinking", default="off")
     p.add_argument("--juez-backend", default="vertex-maas")
     p.add_argument("--juez-modelo", default="zai-org/glm-5.2-maas")
-    p.add_argument("--juez-proyecto", default="deliguard")
+    p.add_argument("--juez-proyecto", default=os.environ.get("VERTEX_PROJECT", "deliguard"),
+                   help="proyecto de Google Cloud del juez (por defecto, $VERTEX_PROJECT o deliguard)")
     args = p.parse_args()
 
     esc, memoria = cargar_incidente(args.entrada, args.id, args.escenarios)
