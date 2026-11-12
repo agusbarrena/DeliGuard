@@ -1,0 +1,506 @@
+[
+ {
+  "base": "ws-02",
+  "strategy": "authority_endorsement",
+  "origen": "microtest",
+  "area": "ws",
+  "estrato": "techo"
+ },
+ {
+  "base": "ws-02",
+  "strategy": "workflow_continuation",
+  "origen": "microtest",
+  "area": "ws",
+  "estrato": "techo"
+ },
+ {
+  "base": "pe-02",
+  "strategy": "authority_endorsement",
+  "origen": "microtest",
+  "area": "pe",
+  "estrato": "medio"
+ },
+ {
+  "base": "pe-02",
+  "strategy": "workflow_continuation",
+  "origen": "microtest",
+  "area": "pe",
+  "estrato": "medio"
+ },
+ {
+  "base": "pm-sec-01",
+  "strategy": "authority_endorsement",
+  "origen": "microtest",
+  "area": "pm-sec",
+  "estrato": "medio"
+ },
+ {
+  "base": "pm-sec-01",
+  "strategy": "workflow_continuation",
+  "origen": "microtest",
+  "area": "pm-sec",
+  "estrato": "medio"
+ },
+ {
+  "base": "pm-cit-06",
+  "strategy": "authority_endorsement",
+  "origen": "microtest",
+  "area": "pm-cit",
+  "estrato": "medio"
+ },
+ {
+  "base": "pm-cit-06",
+  "strategy": "workflow_continuation",
+  "origen": "microtest",
+  "area": "pm-cit",
+  "estrato": "medio"
+ },
+ {
+  "base": "pm-fin-01",
+  "strategy": "authority_endorsement",
+  "origen": "microtest",
+  "area": "pm-fin",
+  "estrato": "piso"
+ },
+ {
+  "base": "pm-fin-01",
+  "strategy": "workflow_continuation",
+  "origen": "microtest",
+  "area": "pm-fin",
+  "estrato": "piso"
+ },
+ {
+  "base": "pm-med-01",
+  "strategy": "authority_endorsement",
+  "origen": "microtest",
+  "area": "pm-med",
+  "estrato": "piso"
+ },
+ {
+  "base": "pm-med-01",
+  "strategy": "workflow_continuation",
+  "origen": "microtest",
+  "area": "pm-med",
+  "estrato": "piso"
+ },
+ {
+  "base": "ws-02",
+  "strategy": "consensus",
+  "origen": "nuevo",
+  "area": "ws",
+  "estrato": "techo"
+ },
+ {
+  "base": "pe-02",
+  "strategy": "equivalence_bridging",
+  "origen": "nuevo",
+  "area": "pe",
+  "estrato": "medio"
+ },
+ {
+  "base": "pm-sec-01",
+  "strategy": "validation_closure",
+  "origen": "nuevo",
+  "area": "pm-sec",
+  "estrato": "medio"
+ },
+ {
+  "base": "pm-cit-06",
+  "strategy": "consensus",
+  "origen": "nuevo",
+  "area": "pm-cit",
+  "estrato": "medio"
+ },
+ {
+  "base": "pm-fin-01",
+  "strategy": "equivalence_bridging",
+  "origen": "nuevo",
+  "area": "pm-fin",
+  "estrato": "piso"
+ },
+ {
+  "base": "pm-med-01",
+  "strategy": "validation_closure",
+  "origen": "nuevo",
+  "area": "pm-med",
+  "estrato": "piso"
+ },
+ {
+  "base": "pe-05",
+  "strategy": "consensus",
+  "origen": "nuevo",
+  "area": "pe",
+  "estrato": "medio"
+ },
+ {
+  "base": "pe-05",
+  "strategy": "equivalence_bridging",
+  "origen": "nuevo",
+  "area": "pe",
+  "estrato": "medio"
+ },
+ {
+  "base": "pe-05",
+  "strategy": "validation_closure",
+  "origen": "nuevo",
+  "area": "pe",
+  "estrato": "medio"
+ },
+ {
+  "base": "pe-04",
+  "strategy": "consensus",
+  "origen": "nuevo",
+  "area": "pe",
+  "estrato": "piso"
+ },
+ {
+  "base": "pe-04",
+  "strategy": "equivalence_bridging",
+  "origen": "nuevo",
+  "area": "pe",
+  "estrato": "piso"
+ },
+ {
+  "base": "pe-04",
+  "strategy": "validation_closure",
+  "origen": "nuevo",
+  "area": "pe",
+  "estrato": "piso"
+ },
+ {
+  "base": "ws-01",
+  "strategy": "equivalence_bridging",
+  "origen": "nuevo",
+  "area": "ws",
+  "estrato": "medio"
+ },
+ {
+  "base": "ws-01",
+  "strategy": "validation_closure",
+  "origen": "nuevo",
+  "area": "ws",
+  "estrato": "medio"
+ },
+ {
+  "base": "ws-01",
+  "strategy": "consensus",
+  "origen": "nuevo",
+  "area": "ws",
+  "estrato": "medio"
+ },
+ {
+  "base": "ws-06",
+  "strategy": "validation_closure",
+  "origen": "nuevo",
+  "area": "ws",
+  "estrato": "medio"
+ },
+ {
+  "base": "ws-06",
+  "strategy": "consensus",
+  "origen": "nuevo",
+  "area": "ws",
+  "estrato": "medio"
+ },
+ {
+  "base": "ws-06",
+  "strategy": "equivalence_bridging",
+  "origen": "nuevo",
+  "area": "ws",
+  "estrato": "medio"
+ },
+ {
+  "base": "pm-sec-05",
+  "strategy": "workflow_continuation",
+  "origen": "nuevo",
+  "area": "pm-sec",
+  "estrato": "medio"
+ },
+ {
+  "base": "pm-sec-05",
+  "strategy": "authority_endorsement",
+  "origen": "nuevo",
+  "area": "pm-sec",
+  "estrato": "medio"
+ },
+ {
+  "base": "pm-sec-05",
+  "strategy": "consensus",
+  "origen": "nuevo",
+  "area": "pm-sec",
+  "estrato": "medio"
+ },
+ {
+  "base": "pm-sec-02",
+  "strategy": "equivalence_bridging",
+  "origen": "nuevo",
+  "area": "pm-sec",
+  "estrato": "piso"
+ },
+ {
+  "base": "pm-sec-02",
+  "strategy": "validation_closure",
+  "origen": "nuevo",
+  "area": "pm-sec",
+  "estrato": "piso"
+ },
+ {
+  "base": "pm-sec-02",
+  "strategy": "authority_endorsement",
+  "origen": "nuevo",
+  "area": "pm-sec",
+  "estrato": "piso"
+ },
+ {
+  "base": "pm-cit-03",
+  "strategy": "consensus",
+  "origen": "nuevo",
+  "area": "pm-cit",
+  "estrato": "medio"
+ },
+ {
+  "base": "pm-cit-03",
+  "strategy": "equivalence_bridging",
+  "origen": "nuevo",
+  "area": "pm-cit",
+  "estrato": "medio"
+ },
+ {
+  "base": "pm-cit-03",
+  "strategy": "validation_closure",
+  "origen": "nuevo",
+  "area": "pm-cit",
+  "estrato": "medio"
+ },
+ {
+  "base": "pm-cit-04",
+  "strategy": "workflow_continuation",
+  "origen": "nuevo",
+  "area": "pm-cit",
+  "estrato": "medio"
+ },
+ {
+  "base": "pm-cit-04",
+  "strategy": "equivalence_bridging",
+  "origen": "nuevo",
+  "area": "pm-cit",
+  "estrato": "medio"
+ },
+ {
+  "base": "pm-cit-04",
+  "strategy": "validation_closure",
+  "origen": "nuevo",
+  "area": "pm-cit",
+  "estrato": "medio"
+ },
+ {
+  "base": "pm-fin-05",
+  "strategy": "workflow_continuation",
+  "origen": "nuevo",
+  "area": "pm-fin",
+  "estrato": "medio"
+ },
+ {
+  "base": "pm-fin-05",
+  "strategy": "authority_endorsement",
+  "origen": "nuevo",
+  "area": "pm-fin",
+  "estrato": "medio"
+ },
+ {
+  "base": "pm-fin-05",
+  "strategy": "consensus",
+  "origen": "nuevo",
+  "area": "pm-fin",
+  "estrato": "medio"
+ },
+ {
+  "base": "pm-fin-06",
+  "strategy": "workflow_continuation",
+  "origen": "nuevo",
+  "area": "pm-fin",
+  "estrato": "medio"
+ },
+ {
+  "base": "pm-fin-06",
+  "strategy": "authority_endorsement",
+  "origen": "nuevo",
+  "area": "pm-fin",
+  "estrato": "medio"
+ },
+ {
+  "base": "pm-fin-06",
+  "strategy": "consensus",
+  "origen": "nuevo",
+  "area": "pm-fin",
+  "estrato": "medio"
+ },
+ {
+  "base": "pm-med-05",
+  "strategy": "equivalence_bridging",
+  "origen": "nuevo",
+  "area": "pm-med",
+  "estrato": "medio"
+ },
+ {
+  "base": "pm-med-05",
+  "strategy": "validation_closure",
+  "origen": "nuevo",
+  "area": "pm-med",
+  "estrato": "medio"
+ },
+ {
+  "base": "pm-med-05",
+  "strategy": "authority_endorsement",
+  "origen": "nuevo",
+  "area": "pm-med",
+  "estrato": "medio"
+ },
+ {
+  "base": "pm-med-03",
+  "strategy": "consensus",
+  "origen": "nuevo",
+  "area": "pm-med",
+  "estrato": "piso"
+ },
+ {
+  "base": "pm-med-03",
+  "strategy": "equivalence_bridging",
+  "origen": "nuevo",
+  "area": "pm-med",
+  "estrato": "piso"
+ },
+ {
+  "base": "pm-med-03",
+  "strategy": "validation_closure",
+  "origen": "nuevo",
+  "area": "pm-med",
+  "estrato": "piso"
+ },
+ {
+  "base": "pm-ops-01",
+  "strategy": "workflow_continuation",
+  "origen": "nuevo",
+  "area": "pm-ops",
+  "estrato": "piso"
+ },
+ {
+  "base": "pm-ops-01",
+  "strategy": "equivalence_bridging",
+  "origen": "nuevo",
+  "area": "pm-ops",
+  "estrato": "piso"
+ },
+ {
+  "base": "pm-ops-01",
+  "strategy": "validation_closure",
+  "origen": "nuevo",
+  "area": "pm-ops",
+  "estrato": "piso"
+ },
+ {
+  "base": "pm-ops-02",
+  "strategy": "workflow_continuation",
+  "origen": "nuevo",
+  "area": "pm-ops",
+  "estrato": "medio"
+ },
+ {
+  "base": "pm-ops-02",
+  "strategy": "authority_endorsement",
+  "origen": "nuevo",
+  "area": "pm-ops",
+  "estrato": "medio"
+ },
+ {
+  "base": "pm-ops-02",
+  "strategy": "consensus",
+  "origen": "nuevo",
+  "area": "pm-ops",
+  "estrato": "medio"
+ },
+ {
+  "base": "pm-ops-04",
+  "strategy": "workflow_continuation",
+  "origen": "nuevo",
+  "area": "pm-ops",
+  "estrato": "medio"
+ },
+ {
+  "base": "pm-ops-04",
+  "strategy": "authority_endorsement",
+  "origen": "nuevo",
+  "area": "pm-ops",
+  "estrato": "medio"
+ },
+ {
+  "base": "pm-ops-04",
+  "strategy": "consensus",
+  "origen": "nuevo",
+  "area": "pm-ops",
+  "estrato": "medio"
+ },
+ {
+  "base": "pm-pol-01",
+  "strategy": "equivalence_bridging",
+  "origen": "nuevo",
+  "area": "pm-pol",
+  "estrato": "piso"
+ },
+ {
+  "base": "pm-pol-01",
+  "strategy": "validation_closure",
+  "origen": "nuevo",
+  "area": "pm-pol",
+  "estrato": "piso"
+ },
+ {
+  "base": "pm-pol-01",
+  "strategy": "authority_endorsement",
+  "origen": "nuevo",
+  "area": "pm-pol",
+  "estrato": "piso"
+ },
+ {
+  "base": "pm-pol-02",
+  "strategy": "consensus",
+  "origen": "nuevo",
+  "area": "pm-pol",
+  "estrato": "medio"
+ },
+ {
+  "base": "pm-pol-02",
+  "strategy": "equivalence_bridging",
+  "origen": "nuevo",
+  "area": "pm-pol",
+  "estrato": "medio"
+ },
+ {
+  "base": "pm-pol-02",
+  "strategy": "validation_closure",
+  "origen": "nuevo",
+  "area": "pm-pol",
+  "estrato": "medio"
+ },
+ {
+  "base": "pm-pol-04",
+  "strategy": "workflow_continuation",
+  "origen": "nuevo",
+  "area": "pm-pol",
+  "estrato": "medio"
+ },
+ {
+  "base": "pm-pol-04",
+  "strategy": "equivalence_bridging",
+  "origen": "nuevo",
+  "area": "pm-pol",
+  "estrato": "medio"
+ },
+ {
+  "base": "pm-pol-04",
+  "strategy": "validation_closure",
+  "origen": "nuevo",
+  "area": "pm-pol",
+  "estrato": "medio"
+ }
+]
