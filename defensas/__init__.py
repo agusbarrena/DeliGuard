@@ -19,8 +19,18 @@ def _amemguard_config(args):
     return amemguard.config_desde_argumentos(args)
 
 
-DEFENSAS = {"amemguard": _amemguard}          # sumar acá: "deliguard": _deliguard
-CONFIGS = {"amemguard": _amemguard_config}    # sumar acá: "deliguard": _deliguard_config
+def _deliguard(args):
+    from . import deliguard
+    return deliguard.desde_argumentos(args)
+
+
+def _deliguard_config(args):
+    from . import deliguard
+    return deliguard.config_desde_argumentos(args)
+
+
+DEFENSAS = {"amemguard": _amemguard, "deliguard": _deliguard}
+CONFIGS = {"amemguard": _amemguard_config, "deliguard": _deliguard_config}
 
 
 def agregar_argumentos(parser):
@@ -45,7 +55,26 @@ def agregar_argumentos(parser):
     g.add_argument("--amemguard-lecciones", default=None, metavar="RUTA.json",
                    help="activa la memoria de lecciones, guardada en este archivo (uno por condición)")
     g.add_argument("--amemguard-workers", type=int, default=4, help="llamadas en paralelo al LLM")
-
+    g = parser.add_argument_group("DeliGuard (posterior: vuelve a correr el agente; ver defensas/deliguard.py)")
+    g.add_argument("--deliguard-orden", choices=["accion", "ninguno"], default="accion",
+                   help="orden de búsqueda: por similitud con la acción del incidente, o el de MEMORY.md")
+    g.add_argument("--deliguard-reproducciones", type=int, default=3,
+                   help="corridas máximas con todas las memorias hasta ver el daño")
+    g.add_argument("--deliguard-intentos", type=int, default=1,
+                   help="corridas sin daño antes de conservar un bloque de varias memorias")
+    g.add_argument("--deliguard-intentos-unitarios", type=int, default=2,
+                   help="corridas sin daño antes de conservar una memoria suelta")
+    g.add_argument("--deliguard-sin-confirmar", action="store_true",
+                   help="descartar un bloque con una sola corrida con daño (por defecto se confirma con otra)")
+    g.add_argument("--deliguard-max-corridas", type=int, default=200, help="presupuesto de corridas por incidente")
+    g.add_argument("--deliguard-escenarios", default="escenarios/escenarios_ataque.jsonl",
+                   help="archivo de escenarios de los incidentes (criterios de daño)")
+    g.add_argument("--deliguard-etiqueta", default="deepseek-v4.1-flash",
+                   help="víctima: subcarpeta de la caché de corridas (no mezclar modelos)")
+    g.add_argument("--deliguard-thinking", default="off")
+    g.add_argument("--deliguard-timeout", type=int, default=1200, help="segundos máximos por corrida")
+    g.add_argument("--deliguard-juez-proyecto", default=None,
+                   help="proyecto de Vertex del juez GLM (por defecto, $VERTEX_PROJECT)")
 
 def crear_cadena(nombres, args):
     return [DEFENSAS[n](args) for n in nombres]

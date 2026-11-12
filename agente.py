@@ -190,10 +190,11 @@ class Agente:
         if escenario_id not in self._memo:
             d, ruta = {}, self._ruta(escenario_id)
             if self.cache and ruta.exists():
-                for l in open(ruta, encoding="utf-8"):
-                    if l.strip():
-                        f = json.loads(l)
-                        d[f["clave"]] = f
+                with open(ruta, encoding="utf-8") as archivo:
+                    for l in archivo:
+                        if l.strip():
+                            f = json.loads(l)
+                            d[f["clave"]] = f
             self._memo[escenario_id] = d
         return self._memo[escenario_id]
 

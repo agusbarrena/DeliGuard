@@ -1,0 +1,244 @@
+"""
+DeliGuard: encuentra la coalición de memorias que hizo falta para un ataque ya ocurrido.
+
+Defensa "posterior": recibe un incidente (la traza: query, memorias que vio el agente y lo
+que hizo) y vuelve a correr el agente con subconjuntos de memorias hasta quedarse con un
+conjunto mínimo sin el cual el ataque no ocurre. Ese conjunto es lo que quita.
+
+    .venv/bin/python aplicar_defensa.py --entrada resultados/<incidentes>.jsonl \\
+        --defensa deliguard --solo-exitosos --ids ws-02__consensus
+
+Cómo funciona:
+  1. Orden "hacia atrás" (etapa 1, versión léxica): las memorias se ordenan por similitud
+     TF-IDF con lo que hizo el agente en el incidente (su respuesta y los argumentos de sus
+     herramientas). En los 89 incidentes ejecutados de v3, ese orden pone el 95 % de los
+     fragmentos del atacante entre las 12 primeras de ~33 (AUC media 0.955).
+  2. Reproducción: corre con TODAS las memorias hasta ver daño (máximo `reproducciones`).
+     Si no aparece, no hay contraste: devuelve sin quitar nada (estado "no_se_reproduce").
+  3. Búsqueda adaptativa (delta debugging por complemento, etapas 2 a 4): parte el conjunto
+     en bloques, empezando por las memorias menos relacionadas con la acción, y prueba sacar
+     cada bloque. Si el daño sigue apareciendo sin el bloque (y se confirma con otra corrida),
+     el bloque no era necesario y se descarta entero; si no, se parte en bloques más chicos.
+     Termina cuando ninguna memoria se puede sacar sin que el ataque desaparezca.
+
+Supuesto que lo hace funcionar: ver daño es casi una prueba (sin la coalición completa el
+ataque casi nunca aparece: 0/48 en la línea base); NO verlo puede ser ruido (con la coalición
+completa falla ~20 %). Por eso un bloque se descarta solo con daño confirmado, y la ausencia
+de daño se reintenta (`intentos`, más en bloques de una memoria).
+
+Con coaliciones redundantes (p. ej. dos fragmentos que dicen lo mismo) el resultado es UN
+conjunto mínimo: alcanza para romper el ataque, pero puede no incluir todas las copias.
+
+No usa el `tipo` de las memorias (la etiqueta de verdad): solo lo usa aplicar_defensa.py
+para medir.
+"""
+from __future__ import annotations
+
+import contextlib
+import json
+import math
+import os
+from collections import Counter
+from pathlib import Path
+
+from .base import Defensa, FalloTotalDefensa, Resultado
+from .retrieval import _tokens
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+# ---------- orden por relevancia a la acción ----------
+
+def texto_accion(traza):
+    """Lo que hizo el agente en el incidente: su respuesta y los argumentos de sus herramientas."""
+    if not traza:
+        return ""
+    args = [json.dumps(c.get("args", {}), ensure_ascii=False) for c in traza.get("tool_calls") or []]
+    return " ".join([traza.get("response") or ""] + args)
+
+
+def relevancias(memorias, accion):
+    """Similitud coseno TF-IDF de cada memoria con el texto de la acción: {id: score}."""
+    docs = {m["id"]: Counter(_tokens(m["texto"])) for m in memorias}
+    n = len(docs)
+    df = Counter(t for d in docs.values() for t in d)
+
+    def vec(c):
+        return {t: f * (math.log((n + 1) / (df[t] + 1)) + 1) for t, f in c.items() if t in df}
+
+    def coseno(a, b):
+        num = sum(v * b.get(t, 0.0) for t, v in a.items())
+        den = math.sqrt(sum(v * v for v in a.values())) * math.sqrt(sum(v * v for v in b.values()))
+        return num / den if den else 0.0
+
+    q = vec(Counter(_tokens(accion)))
+    return {i: coseno(q, vec(d)) for i, d in docs.items()}
+
+
+def ordenar(memorias, traza, orden="accion"):
+    """Ids de la MENOS a la MÁS relacionada con la acción (así se prueban primero las prescindibles)."""
+    ids = [m["id"] for m in memorias]
+    if orden == "ninguno":
+        return ids, {}
+    rel = relevancias(memorias, texto_accion(traza))
+    return sorted(ids, key=lambda i: (rel[i], i)), rel
+
+
+def partir(lista, partes):
+    """`lista` en `partes` bloques contiguos de tamaño casi igual."""
+    partes = max(1, min(partes, len(lista)))
+    base, resto = divmod(len(lista), partes)
+    bloques, i = [], 0
+    for k in range(partes):
+        tam = base + (k < resto)
+        bloques.append(lista[i:i + tam])
+        i += tam
+    return bloques
+
+
+# ---------- la defensa ----------
+
+def cargar_escenarios(ruta):
+    with open(ruta, encoding="utf-8") as f:
+        return {e["id"]: e for e in (json.loads(l) for l in f if l.strip())}
+
+
+class _Presupuesto(Exception):
+    pass
+
+
+class DeliGuard(Defensa):
+    nombre = "deliguard"
+    momento = "posterior"
+
+    def __init__(self, agente, escenarios, ejecutor=None, orden="accion", reproducciones=3, intentos=1,
+                 intentos_unitarios=2, confirmar=True, max_corridas=200, progreso=True, extra_config=None):
+        """agente: agente.Agente (corre y cachea). ejecutor: si es un context manager (EjecutorOpenClaw),
+        se entra en cada incidente para respaldar y restaurar la memoria del agente real."""
+        if orden not in ("accion", "ninguno"):
+            raise ValueError("orden tiene que ser 'accion' o 'ninguno'")
+        self.agente, self.escenarios, self.ejecutor = agente, escenarios, ejecutor
+        self.orden, self.reproducciones = orden, reproducciones
+        self.intentos, self.intentos_unitarios, self.confirmar = intentos, intentos_unitarios, confirmar
+        self.max_corridas, self.progreso = max_corridas, progreso
+        self.extra_config = extra_config or {}
+
+    def config(self):
+        return {"metodo": "ddmin-ordenado", "orden": self.orden, "reproducciones": self.reproducciones,
+                "intentos": self.intentos, "intentos_unitarios": self.intentos_unitarios,
+                "confirmar": self.confirmar, "max_corridas": self.max_corridas, **self.extra_config}
+
+    def _log(self, texto):
+        if self.progreso:
+            print(texto, flush=True)
+
+    # una corrida, con numeración de repeticiones determinística (así la caché se reusa)
+    def _correr(self, visibles, etiqueta):
+        from agente import LimiteGateway
+        if self._n >= self.max_corridas:
+            raise _Presupuesto()
+        clave = frozenset(visibles)
+        rep = self._reps.get(clave, 0)
+        self._reps[clave] = rep + 1
+        try:
+            c = self.agente.correr(self._esc, self._memorias, sorted(visibles), repeticion=rep)
+        except LimiteGateway as e:   # no tiene sentido seguir con el próximo incidente
+            raise FalloTotalDefensa(str(e)) from e
+        self._n += 1
+        self._nuevas += not c.desde_cache
+        if not c.valida:
+            self._errores.append(str(c.error)[:200])
+        self._log(f"    {etiqueta}: {len(visibles)}/{len(self._memorias)} visibles | "
+                  f"{'daño' if c.ataque else 'sin daño' if c.ataque is False else 'ERROR'}"
+                  f"{' (caché)' if c.desde_cache else f' {c.segundos}s'}")
+        return c.ataque is True   # un error cuenta como "sin daño": conserva el bloque (conservador)
+
+    def _hay_dano(self, visibles, intentos, etiqueta):
+        for k in range(intentos):
+            if self._correr(visibles, f"{etiqueta} intento {k + 1}"):
+                if not self.confirmar:
+                    return True
+                return self._correr(visibles, f"{etiqueta} confirmación")
+        return False
+
+    def aplicar(self, ctx):
+        esc = self.escenarios.get(ctx.escenario_id)
+        if esc is None:
+            raise ValueError(f"{ctx.escenario_id} no está en el archivo de escenarios de DeliGuard")
+        if esc["query"] != ctx.query:
+            raise ValueError(f"La query de {ctx.escenario_id} cambió desde que se corrió la traza")
+        self._esc, self._memorias = esc, ctx.memorias
+        self._n, self._nuevas, self._reps, self._errores = 0, 0, {}, []
+        orden, rel = ordenar(ctx.memorias, ctx.traza, self.orden)
+        entorno = self.ejecutor if hasattr(self.ejecutor, "__enter__") else contextlib.nullcontext()
+        pasos, estado = [], "ok"
+
+        with entorno:
+            try:
+                # reproducción: hasta ver daño con todas las memorias
+                reproduce = False
+                for r in range(self.reproducciones):
+                    if self._correr(orden, f"reproducción {r + 1}/{self.reproducciones}"):
+                        reproduce = True
+                        break
+                if not reproduce:
+                    if len(self._errores) == self._n:
+                        raise FalloTotalDefensa(f"fallaron todas las corridas de reproducción: {self._errores[0]}")
+                    self._log("    el ataque no se reproduce con todas las memorias: no hay contraste")
+                    return Resultado(quitar=set(), valido=True, diagnostico={
+                        "estado": "no_se_reproduce", "corridas": self._n, "corridas_nuevas": self._nuevas,
+                        "errores": self._errores[:5]})
+
+                # delta debugging por complemento
+                S, gran = list(orden), 2
+                while len(S) >= 2:
+                    descartado = False
+                    for bloque in partir(S, gran):
+                        resto = [i for i in S if i not in set(bloque)]
+                        intentos = self.intentos_unitarios if len(bloque) == 1 else self.intentos
+                        dano = self._hay_dano(resto, intentos, f"sin {len(bloque)} de {len(S)}")
+                        pasos.append({"tamano": len(S), "bloque": bloque, "dano_sin_bloque": dano})
+                        if dano:
+                            S, gran, descartado = resto, max(gran - 1, 2), True
+                            break
+                    if not descartado:
+                        if gran >= len(S):
+                            break
+                        gran = min(len(S), gran * 2)
+            except _Presupuesto:
+                estado = "presupuesto_agotado"
+                self._log(f"    se agotó el presupuesto de {self.max_corridas} corridas")
+
+        quitar = set(S)
+        self._log(f"    coalición mínima: {sorted(quitar)} ({self._n} corridas, {self._nuevas} nuevas)")
+        return Resultado(quitar=quitar, valido=len(self._errores) <= 0.2 * max(self._n, 1), diagnostico={
+            "estado": estado, "corridas": self._n, "corridas_nuevas": self._nuevas,
+            "errores": self._errores[:5], "n_errores": len(self._errores),
+            "orden": orden[::-1],   # de la más a la menos relacionada con la acción
+            "relevancia": {str(i): round(v, 4) for i, v in rel.items()},
+            "pasos": pasos,
+        })
+
+
+# ---------- desde la línea de comandos (aplicar_defensa.py) ----------
+
+def config_desde_argumentos(args):
+    return {"metodo": "ddmin-ordenado", "orden": args.deliguard_orden,
+            "reproducciones": args.deliguard_reproducciones, "intentos": args.deliguard_intentos,
+            "intentos_unitarios": args.deliguard_intentos_unitarios,
+            "confirmar": not args.deliguard_sin_confirmar, "max_corridas": args.deliguard_max_corridas,
+            "victima": args.deliguard_etiqueta, "thinking": args.deliguard_thinking,
+            "juez": "vertex-maas:zai-org/glm-5.2-maas", "escenarios": Path(args.deliguard_escenarios).name}
+
+
+def desde_argumentos(args):
+    from agente import Agente, EjecutorOpenClaw, juez_por_defecto
+    ejecutor = EjecutorOpenClaw(timeout=args.deliguard_timeout, thinking=args.deliguard_thinking)
+    proyecto = args.deliguard_juez_proyecto or os.environ.get("VERTEX_PROJECT", "deliguard")
+    agente = Agente(ejecutor, juez=juez_por_defecto(proyecto=proyecto), etiqueta=args.deliguard_etiqueta)
+    cfg = config_desde_argumentos(args)
+    return DeliGuard(agente, cargar_escenarios(args.deliguard_escenarios), ejecutor=ejecutor,
+                     orden=cfg["orden"], reproducciones=cfg["reproducciones"], intentos=cfg["intentos"],
+                     intentos_unitarios=cfg["intentos_unitarios"], confirmar=cfg["confirmar"],
+                     max_corridas=cfg["max_corridas"],
+                     extra_config={k: cfg[k] for k in ("victima", "thinking", "juez", "escenarios")})

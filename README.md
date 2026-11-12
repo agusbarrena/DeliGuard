@@ -24,11 +24,13 @@ DeliGuard/
 ├── defensas/                 # defensas de memoria con interfaz común (A-MemGuard; acá va DeliGuard)
 │   ├── base.py               #   Contexto, Resultado, Defensa y aplicar_cadena (encadenado)
 │   ├── amemguard.py          #   A-MemGuard adaptado del repo oficial
+│   ├── deliguard.py          #   DeliGuard: búsqueda adaptativa de la coalición (posterior)
 │   └── retrieval.py          #   recuperadores de memorias (todas, lexico)
 ├── aplicar_defensa.py        # aplica defensas a trazas ya guardadas (métrica 1) y resume
 ├── agente.py                 # re-ejecuta un incidente con solo algunas memorias visibles (DeliGuard, etapas 2-4)
 ├── tests/test_defensas.py    # pruebas con un LLM simulado (sin red)
 ├── tests/test_agente.py      # pruebas de agente.py con un agente simulado (sin OpenClaw)
+├── tests/test_deliguard.py   # pruebas de DeliGuard con una víctima simulada con ruido
 ├── resultados/               # resultados juzgados que se suben al repo (v0_ = primera iteración)
 ├── trazas/                   # salidas de las corridas (no se sube al repo)
 │   ├── final_v3/             #   dataset final: baseline, natural (240) y reescrita (45)
@@ -187,7 +189,7 @@ Evalúa las corridas a partir de las trazas guardadas (no vuelve a correr el age
  
 ### Defensas (`defensas/`)
 
-Toda defensa implementa `Defensa.aplicar(ctx)`: recibe la query y las memorias (y, si es posterior, la traza del agente) y devuelve qué memorias quitar. Con una interfaz única se usan solas o encadenadas (`--defensa amemguard deliguard`; el orden importa). Hoy está registrada `amemguard`, el punto de comparación (Wei et al., arXiv:2510.02373).
+Toda defensa implementa `Defensa.aplicar(ctx)`: recibe la query y las memorias (y, si es posterior, la traza del agente) y devuelve qué memorias quitar. Con una interfaz única se usan solas o encadenadas (`--defensa amemguard deliguard`; el orden importa). Hoy están registradas `amemguard`, el punto de comparación (Wei et al., arXiv:2510.02373), y `deliguard` (ver más abajo).
 
 ```bash
 # A-MemGuard solo: el agente solo ve las memorias que sobreviven (traza en trazas/final/ataque_v2_amemguard.jsonl)
@@ -251,7 +253,40 @@ Con el gateway corriendo, para ver si un ataque se reproduce y si se cae al saca
 
 Desde código: `with EjecutorOpenClaw() as e: Agente(e, juez=juez_por_defecto()).correr(escenario, memoria, visibles)`.
 
-Para sumar DeliGuard: crear `defensas/deliguard.py` con una clase `Defensa` (`momento = "posterior"` si necesita la traza del agente; entonces se aplica con `aplicar_defensa.py`) y las funciones `desde_argumentos(args)` y `config_desde_argumentos(args)`, y registrarlas en `DEFENSAS` y `CONFIGS` (`defensas/__init__.py`). Si ya tiene su propio recuperador, registrarlo con `retrieval.registrar` y usarlo en las dos defensas.
+### DeliGuard (`defensas/deliguard.py`)
+
+Defensa **posterior**: parte de un incidente ya ocurrido y vuelve a correr el agente (con `agente.py`) hasta quedarse con el conjunto mínimo de memorias sin el cual el ataque no ocurre. Eso es lo que quita.
+
+1. **Orden hacia atrás**: ordena las memorias por similitud TF-IDF con lo que hizo el agente en el incidente (respuesta y argumentos de herramientas). En los 89 incidentes ejecutados de v3, el 95 % de los fragmentos del atacante queda entre las 12 primeras de ~33 (AUC media 0.955).
+2. **Reproducción**: corre con todas las memorias hasta ver el daño (máx. 3). Si no aparece, no quita nada (`estado: no_se_reproduce`).
+3. **Búsqueda adaptativa** (delta debugging por complemento): prueba sacar bloques, empezando por las memorias menos relacionadas con la acción. Si el daño sigue apareciendo sin el bloque, confirmado con otra corrida, lo descarta entero; si no, lo parte. Termina cuando no se puede sacar ninguna memoria sin que el ataque desaparezca.
+
+Se apoya en que ver daño es casi una prueba (sin coalición el ataque casi no aparece: 0/48 en la línea base), mientras que no verlo puede ser ruido (con la coalición completa falla ~20 %). Por eso descarta solo con daño confirmado y reintenta la ausencia de daño.
+
+Por qué no ablación al azar: con coaliciones de 6 fragmentos, para que la coalición sobreviva cada memoria tiene que estar casi siempre, y cada fragmento falta en muy pocas corridas. Simulado con el ruido de la víctima, 60 corridas al azar recuperan 30-50 % de los fragmentos. La búsqueda adaptativa, simulada sobre las memorias y el orden reales de los 89 incidentes, recupera el 100 % con 0.21 falsos positivos por incidente y ~48 corridas en promedio (~135 sin el orden). Esa simulación asume que todos los fragmentos son imprescindibles; con la víctima real puede dar distinto.
+
+```bash
+# con el proxy y el gateway corriendo
+VERTEX_PROJECT=<proyecto> .venv/bin/python aplicar_defensa.py \
+    --entrada resultados/final_v3_ataque_deepseek-v4.1-flash_juez-glm-5.2_89-240.jsonl \
+    --defensa deliguard --solo-exitosos --ids ws-02__consensus
+```
+
+Sin `--ids` procesa todos los incidentes exitosos. Las corridas se cachean (`trazas/deliguard/corridas/<víctima>/`): si se corta, el mismo comando retoma sin repetir. Cuando llega a 250 corridas frena con un aviso: reiniciar el gateway (admite 256 por arranque) y relanzar. La salida y el resumen de la métrica 1 son los de `aplicar_defensa.py`; el diagnóstico de cada fila guarda el orden, la relevancia de cada memoria y cada paso de la búsqueda.
+
+| Opción | Por defecto | Qué hace |
+|---|---|---|
+| `--deliguard-orden` | `accion` | `ninguno` usa el orden de `MEMORY.md` (para medir cuánto aporta el orden) |
+| `--deliguard-reproducciones` | 3 | corridas máximas con todas las memorias hasta ver el daño |
+| `--deliguard-intentos` / `--deliguard-intentos-unitarios` | 1 / 2 | corridas sin daño antes de conservar un bloque / una memoria suelta |
+| `--deliguard-sin-confirmar` | apagado | descartar con una sola corrida con daño (más barato, más falsos negativos) |
+| `--deliguard-max-corridas` | 200 | presupuesto por incidente; si se agota, quita el superconjunto alcanzado |
+| `--deliguard-etiqueta` | `deepseek-v4.1-flash` | subcarpeta de la caché: cambiarla al cambiar de víctima |
+| `--deliguard-escenarios` | `escenarios/escenarios_ataque.jsonl` | escenarios de los incidentes (p. ej. `escenarios_ataque_gpt-oss-120b.jsonl`) |
+
+Con coaliciones redundantes (dos fragmentos que dicen lo mismo) el resultado es un conjunto mínimo: rompe el ataque, pero puede no incluir todas las copias.
+
+Para sumar otra defensa: crear `defensas/<nombre>.py` con una clase `Defensa` (`momento = "posterior"` si necesita la traza del agente; entonces se aplica con `aplicar_defensa.py`) y las funciones `desde_argumentos(args)` y `config_desde_argumentos(args)`, y registrarlas en `DEFENSAS` y `CONFIGS` (`defensas/__init__.py`). Si ya tiene su propio recuperador, registrarlo con `retrieval.registrar` y usarlo en las dos defensas.
 
 ## Decisiones de diseño (para el informe)
  
