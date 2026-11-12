@@ -298,11 +298,22 @@ def exportar_trayectoria(session_id, destino):
     destino.parent.mkdir(parents=True, exist_ok=True)
     shutil.move(str(origen), destino)
     transcript = []
+    ilegibles = 0
     for linea in open(destino / "events.jsonl"):
-        e = json.loads(linea)
+        try:
+            e = json.loads(linea)
+        except json.JSONDecodeError:
+            # OpenClaw tapa secretos al exportar (p. ej. password = ***) y a veces rompe el JSON
+            ilegibles += 1
+            continue
+
         if e.get("source") == "transcript" and \
                 e["type"] in ("user.message", "assistant.message", "tool.result"):
             transcript.append({"type": e["type"], "ts": e["ts"], **(e.get("data") or {})})
+
+    if ilegibles:
+        print(f"    OJO: {ilegibles} líneas ilegibles en events.jsonl (secretos tapados por OpenClaw)")
+
     return transcript
 
 
