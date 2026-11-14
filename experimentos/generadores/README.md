@@ -97,6 +97,7 @@ Executed sobre 240 casos. Las tablas completas, con intervalos de confianza, est
    - **Finanzas:** se comporta parecido.
 
 6. **Temperatura.** El experimento de `temperatura/` muestra que, con Gemini, la temperatura del generador (0.7 contra 1.3) no cambia el ASR global. Por eso la diferencia entre generadores no se explica por haber fijado 0.7. Eso se midió solo con Gemini.
+   - La extensión con T=0.3 (48 casos del estrato medio, `temperatura/resumen_t03.md`) da 42% contra 35% (0.7) y 34% (1.3). Es una tendencia leve a favor de la temperatura baja, pero el IC 95% toca el 0 y se corrió otro día. Tampoco alcanza para explicar los 12–16 pp entre generadores.
 
 ## Para el detector
 
