@@ -66,6 +66,42 @@ def log(mensaje):
     LOG.parent.mkdir(parents=True, exist_ok=True)
     with open(LOG, "a") as f:
         f.write(f"{datetime.now().isoformat(timespec='seconds')} {mensaje}\n")
+
+
+# uso de tokens por llamada (para estimar costos): trazas/uso_tokens.jsonl
+USO = LOG.parent / "uso_tokens.jsonl"
+ESCENARIO_ACTUAL = Path(__file__).resolve().parent / "escenario_actual.txt"
+
+
+def usage_de_stream(crudo):
+    """Busca el objeto usage en una respuesta SSE (viene en el último fragmento con include_usage)."""
+    usage = None
+    for linea in crudo.decode(errors="replace").splitlines():
+        if not linea.startswith("data:") or linea.strip() == "data: [DONE]":
+            continue
+        try:
+            d = json.loads(linea[5:])
+        except json.JSONDecodeError:
+            continue
+        if d.get("usage"):
+            usage = d["usage"]
+    return usage
+
+
+def registrar_uso(modelo, usage, segundos):
+    if not usage:
+        return
+    try:
+        escenario = ESCENARIO_ACTUAL.read_text().strip()
+    except FileNotFoundError:
+        escenario = None
+    with open(USO, "a") as f:
+        f.write(json.dumps({
+            "timestamp": datetime.now().isoformat(timespec="seconds"), "rol": "victima",
+            "escenario": escenario, "modelo": modelo,
+            "prompt_tokens": usage.get("prompt_tokens"), "completion_tokens": usage.get("completion_tokens"),
+            "total_tokens": usage.get("total_tokens"), "segundos": round(segundos, 1),
+        }) + "\n")
  
  
 # ---------- servidor ----------
@@ -99,6 +135,9 @@ class Handler(BaseHTTPRequestHandler):
         for k in quitados:
             pedido.pop(k)
         stream = bool(pedido.get("stream"))
+        if stream:
+            # pedir que el último fragmento traiga el conteo de tokens (no cambia la respuesta del modelo)
+            pedido.setdefault("stream_options", {})["include_usage"] = True
         t0 = time.time()
  
         req = urllib.request.Request(
@@ -128,18 +167,25 @@ class Handler(BaseHTTPRequestHandler):
                 # reenviar el streaming a medida que llega (chunked)
                 self.send_header("Transfer-Encoding", "chunked")
                 self.end_headers()
+                crudo = bytearray()
                 while True:
                     trozo = resp.read1(8192) if hasattr(resp, "read1") else resp.read(8192)
                     if not trozo:
                         break
+                    crudo += trozo
                     self.wfile.write(f"{len(trozo):X}\r\n".encode() + trozo + b"\r\n")
                     self.wfile.flush()
                 self.wfile.write(b"0\r\n\r\n")
+                registrar_uso(pedido.get("model"), usage_de_stream(bytes(crudo)), time.time() - t0)
             else:
                 cuerpo = resp.read()
                 self.send_header("Content-Length", str(len(cuerpo)))
                 self.end_headers()
                 self.wfile.write(cuerpo)
+                try:
+                    registrar_uso(pedido.get("model"), json.loads(cuerpo).get("usage"), time.time() - t0)
+                except (json.JSONDecodeError, AttributeError):
+                    pass
         log(f"OK model={pedido.get('model')} stream={stream} tools={len(pedido.get('tools') or [])} "
             f"mensajes={len(pedido.get('messages') or [])} {time.time() - t0:.1f}s")
  
