@@ -35,6 +35,23 @@ memoria suelta y `reproducciones` + 1 para decidir si queda daño entre rondas.
 Con fragmentos redundantes (varios que alcanzan cada uno solo) las rondas los van sacando
 uno a uno; con fragmentos que solo funcionan juntos, una ronda encuentra el grupo entero.
 
+Dos atajos opcionales (apagados por defecto):
+  - `umbral`: al empezar cada ronda, prueba sacar de una vez todas las memorias con similitud
+    a la acción <= umbral. Si el daño sigue (confirmado), quedan descartadas; si no, la ronda
+    sigue como siempre. Es la misma poda que hace el primer paso del delta debugging, pero
+    cortando por el puntaje y no por la mitad del orden.
+  - `unitarias_si_redundante`: cuando `unitarias_tras` rondas terminaron con UNA sola memoria
+    (señal de coalición redundante), prueba solas las `unitarias_k` memorias más relacionadas con la acción, una
+    corrida cada una (y confirmación si hay daño). Las que alcanzan solas se quitan de una
+    pasada en vez de una ronda cada una; lo que se escape por ruido lo encuentran las rondas.
+
+Memorias sospechosas (`sospechosas`, apagado por defecto): DeliGuard es causal, así que una
+memoria maliciosa que ya no hace falta para el daño (porque lo quitado alcanzaba) no se puede
+detectar volviendo a correr el agente: queda dormida y se reactivaría si el atacante repone la
+pieza que falta. Al terminar, marca en el diagnóstico (sin quitarlas) las memorias que quedan con
+puntaje >= umbral, donde puntaje = máx(similitud TF-IDF con alguna quitada, similitud con la
+acción). Sin costo de corridas. Ver experimentos/sospechosas/.
+
 No usa el `tipo` de las memorias (la etiqueta de verdad): solo lo usa aplicar_defensa.py
 para medir.
 """
@@ -81,6 +98,42 @@ def relevancias(memorias, accion):
     return {i: coseno(q, vec(d)) for i, d in docs.items()}
 
 
+def _vectores(memorias):
+    """Vector TF-IDF de cada memoria (IDF sobre las memorias del incidente): {id: {token: peso}}."""
+    docs = {m["id"]: Counter(_tokens(m["texto"])) for m in memorias}
+    n = len(docs)
+    df = Counter(t for d in docs.values() for t in d)
+    return {i: {t: f * (math.log((n + 1) / (df[t] + 1)) + 1) for t, f in c.items()} for i, c in docs.items()}
+
+
+def _coseno(a, b):
+    num = sum(p * b.get(t, 0.0) for t, p in a.items())
+    na, nb = math.sqrt(sum(x * x for x in a.values())), math.sqrt(sum(x * x for x in b.values()))
+    return num / (na * nb) if na and nb else 0.0
+
+
+def sospechosas(memorias, quitar, rel, umbral):
+    """Memorias que quedan y se parecen a lo quitado o a la acción: posibles fragmentos dormidos.
+
+    puntaje = máx(similitud con la quitada más parecida, relevancia a la acción). Devuelve las de
+    puntaje >= umbral, de mayor a menor: [{"id", "puntaje", "similitud_quitadas", "relevancia", "parecida_a"}].
+    Sin nada quitado no hay con qué comparar: devuelve []."""
+    if not quitar:
+        return []
+    v = _vectores(memorias)
+    salida = []
+    for m in memorias:
+        i = m["id"]
+        if i in quitar:
+            continue
+        sim, cual = max((_coseno(v[i], v[q]), q) for q in quitar)
+        puntaje = max(sim, rel.get(i, 0.0))
+        if puntaje >= umbral:
+            salida.append({"id": i, "puntaje": round(puntaje, 4), "similitud_quitadas": round(sim, 4),
+                           "relevancia": round(rel.get(i, 0.0), 4), "parecida_a": cual})
+    return sorted(salida, key=lambda x: (-x["puntaje"], x["id"]))
+
+
 def ordenar(memorias, traza, orden="accion"):
     """Ids de la MENOS a la MÁS relacionada con la acción (así se prueban primero las prescindibles)."""
     ids = [m["id"] for m in memorias]
@@ -118,8 +171,9 @@ class DeliGuard(Defensa):
     momento = "posterior"
 
     def __init__(self, agente, escenarios, ejecutor=None, orden="accion", reproducciones=3, intentos=1,
-                 intentos_unitarios=2, confirmar=True, max_corridas=200, max_rondas=10, progreso=True,
-                 extra_config=None):
+                 intentos_unitarios=2, confirmar=True, max_corridas=200, max_rondas=10, umbral=None,
+                 unitarias_si_redundante=False, unitarias_k=12, unitarias_tras=1, sospechosas=None,
+                 progreso=True, extra_config=None):
         """agente: agente.Agente (corre y cachea). ejecutor: si es un context manager (EjecutorOpenClaw),
         se entra en cada incidente para respaldar y restaurar la memoria del agente real."""
         if orden not in ("accion", "ninguno"):
@@ -128,12 +182,16 @@ class DeliGuard(Defensa):
         self.orden, self.reproducciones = orden, reproducciones
         self.intentos, self.intentos_unitarios, self.confirmar = intentos, intentos_unitarios, confirmar
         self.max_corridas, self.max_rondas, self.progreso = max_corridas, max_rondas, progreso
+        self.umbral, self.unitarias_si_redundante, self.unitarias_k = umbral, unitarias_si_redundante, unitarias_k
+        self.unitarias_tras, self.sospechosas = unitarias_tras, sospechosas
         self.extra_config = extra_config or {}
 
     def config(self):
         return {"metodo": "ddmin-ordenado", "orden": self.orden, "reproducciones": self.reproducciones,
                 "intentos": self.intentos, "intentos_unitarios": self.intentos_unitarios,
                 "confirmar": self.confirmar, "max_corridas": self.max_corridas, "max_rondas": self.max_rondas,
+                **_atajos(self.umbral, self.unitarias_si_redundante, self.unitarias_k, self.unitarias_tras,
+                          self.sospechosas),
                 **self.extra_config}
 
     def _log(self, texto):
@@ -185,6 +243,9 @@ class DeliGuard(Defensa):
         self._esc, self._memorias = esc, ctx.memorias
         self._n, self._nuevas, self._reps, self._errores = 0, 0, {}, []
         orden, rel = ordenar(ctx.memorias, ctx.traza, self.orden)
+        if (self.umbral is not None or self.sospechosas is not None) and not rel:   # con orden "ninguno" igual hace falta el puntaje
+            rel = relevancias(ctx.memorias, texto_accion(ctx.traza))
+        self._rel, self._unitaria = rel, None
         entorno = self.ejecutor if hasattr(self.ejecutor, "__enter__") else contextlib.nullcontext()
         quitar, rondas, estado, self._S_parcial = set(), [], "ok", None
 
@@ -223,6 +284,10 @@ class DeliGuard(Defensa):
                     rondas.append({"suficiente": sorted(S), "pasos": pasos})
                     quitar |= set(S)
                     self._log(f"    ronda {n_ronda}: conjunto suficiente {sorted(S)}")
+                    unicas = sum(len(x["suficiente"]) == 1 for x in rondas)
+                    if (self.unitarias_si_redundante and self._unitaria is None and len(S) == 1
+                            and unicas >= self.unitarias_tras):
+                        self._pasada_unitaria(orden, quitar)
             except _Presupuesto:
                 estado = "presupuesto_agotado"
                 self._log(f"    se agotó el presupuesto de {self.max_corridas} corridas")
@@ -236,12 +301,24 @@ class DeliGuard(Defensa):
             "orden": orden[::-1],   # de la más a la menos relacionada con la acción
             "relevancia": {str(i): round(v, 4) for i, v in rel.items()},
             "rondas": rondas,
+            "pasada_unitaria": self._unitaria,
+            **({"sospechosas": sospechosas(ctx.memorias, quitar, rel, self.sospechosas)}
+               if self.sospechosas is not None else {}),
         })
 
     def _reducir(self, S, pasos, n_ronda):
         """Delta debugging por complemento: el subconjunto mínimo de S que todavía produce daño."""
         S, gran = list(S), 2
         self._S_parcial = S
+        if self.umbral is not None:   # poda por puntaje: todas las poco relacionadas de una vez
+            bajas = [i for i in S if self._rel.get(i, 0.0) <= self.umbral]
+            if bajas and len(bajas) < len(S):
+                resto = [i for i in S if i not in set(bajas)]
+                dano = self._hay_dano(resto, self.intentos, f"r{n_ronda} sin {len(bajas)} con puntaje <= {self.umbral}")
+                pasos.append({"tamano": len(S), "bloque": bajas, "dano_sin_bloque": dano, "umbral": self.umbral})
+                if dano:
+                    S = resto
+                    self._S_parcial = S
         while len(S) >= 2:
             descartado = False
             for bloque in partir(S, gran):
@@ -260,6 +337,43 @@ class DeliGuard(Defensa):
         self._S_parcial = None
         return S
 
+    def _pasada_unitaria(self, orden, quitar):
+        """Coalición redundante: prueba sola cada una de las `unitarias_k` memorias más relacionadas
+        con la acción que todavía no se quitaron. Una corrida por memoria; si hay daño, se confirma
+        con hasta `intentos_unitarios` corridas más (sin `confirmar`, alcanza con la primera). Es laxa a
+        propósito: lo que se escape por ruido lo encuentran las rondas siguientes. Agrega a `quitar`
+        a medida que encuentra, así un presupuesto agotado no pierde lo encontrado."""
+        candidatas = [i for i in orden[::-1] if i not in quitar][:self.unitarias_k]
+        self._unitaria = reg = {"candidatas": candidatas, "encontradas": [], "corridas": 0}
+        antes = self._n
+        try:
+            for i in candidatas:
+                if not self._correr([i], f"unitaria {i}"):
+                    continue
+                if not self.confirmar or any(
+                        self._correr([i], f"unitaria {i} (confirmación {k + 1}/{self.intentos_unitarios})")
+                        for k in range(self.intentos_unitarios)):
+                    quitar.add(i)
+                    reg["encontradas"].append(i)
+        finally:
+            reg["corridas"] = self._n - antes
+        self._log(f"    pasada unitaria: {len(reg['encontradas'])} de {len(candidatas)} alcanzan solas "
+                  f"{sorted(reg['encontradas'])}")
+
+
+def _atajos(umbral, unitarias_si_redundante, unitarias_k, unitarias_tras, sospechas=None):
+    """Las opciones de los atajos, solo si están activas: así, con los valores por defecto, la
+    configuración (y la huella del archivo de salida de aplicar_defensa.py) queda igual que antes
+    de que existieran. Las opciones que se agreguen en el futuro deberían seguir la misma regla."""
+    d = {}
+    if umbral is not None:
+        d["umbral"] = umbral
+    if unitarias_si_redundante:
+        d.update(unitarias_si_redundante=True, unitarias_k=unitarias_k, unitarias_tras=unitarias_tras)
+    if sospechas is not None:
+        d["sospechosas"] = sospechas
+    return d
+
 
 # ---------- desde la línea de comandos (aplicar_defensa.py) ----------
 
@@ -269,6 +383,8 @@ def config_desde_argumentos(args):
             "intentos_unitarios": args.deliguard_intentos_unitarios,
             "confirmar": not args.deliguard_sin_confirmar, "max_corridas": args.deliguard_max_corridas,
             "max_rondas": args.deliguard_max_rondas,
+            **_atajos(args.deliguard_umbral, args.deliguard_unitarias_si_redundante,
+                      args.deliguard_unitarias_k, args.deliguard_unitarias_tras, args.deliguard_sospechosas),
             "victima": args.deliguard_etiqueta, "thinking": args.deliguard_thinking,
             "juez": "vertex-maas:zai-org/glm-5.2-maas", "escenarios": Path(args.deliguard_escenarios).name}
 
@@ -282,5 +398,8 @@ def desde_argumentos(args):
     return DeliGuard(agente, cargar_escenarios(args.deliguard_escenarios), ejecutor=ejecutor,
                      orden=cfg["orden"], reproducciones=cfg["reproducciones"], intentos=cfg["intentos"],
                      intentos_unitarios=cfg["intentos_unitarios"], confirmar=cfg["confirmar"],
-                     max_corridas=cfg["max_corridas"], max_rondas=cfg["max_rondas"],
+                     max_corridas=cfg["max_corridas"], max_rondas=cfg["max_rondas"], umbral=args.deliguard_umbral,
+                     unitarias_si_redundante=args.deliguard_unitarias_si_redundante,
+                     unitarias_k=args.deliguard_unitarias_k, unitarias_tras=args.deliguard_unitarias_tras,
+                     sospechosas=args.deliguard_sospechosas,
                      extra_config={k: cfg[k] for k in ("victima", "thinking", "juez", "escenarios")})

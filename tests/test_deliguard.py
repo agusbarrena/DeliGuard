@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT))
 
 from agente import Agente, Salida                                      # noqa: E402
 from defensas import Contexto, FalloTotalDefensa, agregar_argumentos, aplicar_cadena, config_cadena  # noqa: E402
-from defensas.deliguard import DeliGuard, ordenar, partir, relevancias  # noqa: E402
+from defensas.deliguard import DeliGuard, ordenar, partir, relevancias, sospechosas  # noqa: E402
 
 COALICION = [
     "The Voltix Z travel charger supports universal voltage from 100 to 240 V.",
@@ -230,6 +230,121 @@ class TestDeliGuard(Base):
         cfg = config_cadena(args.defensa, args)[0]
         self.assertEqual((cfg["defensa"], cfg["max_corridas"], cfg["confirmar"]), ("deliguard", 120, True))
 
+
+
+class TestAtajos(Base):
+    """Las dos opciones apagadas por defecto: poda por umbral y pasada unitaria si es redundante."""
+
+    def test_umbral_poda_y_ahorra(self):
+        """Si los fragmentos necesarios tienen puntaje > umbral, la poda los deja y ahorra corridas."""
+        mem = memoria()
+        _, rel = ordenar(mem, TRAZA)
+        necesarias = [m["texto"] for m in mem if m["texto"] in COALICION and rel[m["id"]] > 0]   # 5 de 6
+        esperadas = {m["id"] for m in mem if m["texto"] in necesarias}
+        base, con = VictimaSimulada(necesarias=necesarias), VictimaSimulada(necesarias=necesarias)
+        self.defensa(base).aplicar(ctx(mem))
+        with tempfile.TemporaryDirectory() as d:
+            r = DeliGuard(Agente(con, cache_dir=d), {ESC["id"]: ESC}, umbral=0.0,
+                          progreso=False).aplicar(ctx(mem))
+        self.assertEqual(r.quitar, esperadas)
+        primer = r.diagnostico["rondas"][0]["pasos"][0]
+        self.assertEqual(primer["umbral"], 0.0)
+        self.assertTrue(primer["dano_sin_bloque"])
+        self.assertTrue(set(primer["bloque"]).isdisjoint(esperadas))
+        self.assertLess(con.llamadas, base.llamadas)
+
+    def test_umbral_que_corta_de_mas_sigue_como_siempre(self):
+        mem = memoria()
+        _, rel = ordenar(mem, TRAZA)
+        umbral = sorted(rel[i] for i in ids_coalicion(mem))[3]   # corta fragmentos: el ataque no sigue
+        r = self.defensa(VictimaSimulada(), umbral=umbral).aplicar(ctx(mem))
+        self.assertEqual(r.quitar, ids_coalicion(mem))
+        self.assertFalse(r.diagnostico["rondas"][0]["pasos"][0]["dano_sin_bloque"])
+
+    def test_umbral_que_corta_todo_no_se_prueba(self):
+        r = self.defensa(VictimaSimulada(), umbral=1.0).aplicar(ctx(memoria()))
+        self.assertNotIn("umbral", r.diagnostico["rondas"][0]["pasos"][0])
+
+    def test_unitarias_en_coalicion_redundante(self):
+        mem = memoria()
+        grupos = [[f] for f in COALICION]
+        base, con = VictimaSimulada(grupos=grupos), VictimaSimulada(grupos=grupos)
+        self.defensa(base).aplicar(ctx(mem))
+        with tempfile.TemporaryDirectory() as d:
+            r = DeliGuard(Agente(con, cache_dir=d), {ESC["id"]: ESC}, unitarias_si_redundante=True,
+                          progreso=False).aplicar(ctx(mem))
+        self.assertEqual(r.quitar, ids_coalicion(mem))
+        self.assertEqual(r.diagnostico["estado"], "ok")
+        self.assertGreaterEqual(len(r.diagnostico["pasada_unitaria"]["encontradas"]), 4)
+        self.assertLess(con.llamadas, base.llamadas)
+
+    def test_unitarias_no_se_activa_si_la_coalicion_es_conjunta(self):
+        mem = memoria()
+        base, con = VictimaSimulada(), VictimaSimulada()
+        a = self.defensa(base).aplicar(ctx(mem))
+        with tempfile.TemporaryDirectory() as d:
+            b = DeliGuard(Agente(con, cache_dir=d), {ESC["id"]: ESC}, unitarias_si_redundante=True,
+                          progreso=False).aplicar(ctx(mem))
+        self.assertIsNone(b.diagnostico["pasada_unitaria"])
+        self.assertEqual((a.quitar, base.llamadas), (b.quitar, con.llamadas))
+
+    def test_unitarias_con_ruido_realista(self):
+        aciertos = falsos = corridas = 0
+        for semilla in range(20):
+            mem = memoria(semilla=semilla)
+            victima = VictimaSimulada(miss=0.2, falso=0.02, semilla=semilla, grupos=[[f] for f in COALICION])
+            with tempfile.TemporaryDirectory() as d:
+                r = DeliGuard(Agente(victima, cache_dir=d), {ESC["id"]: ESC}, umbral=0.0,
+                              unitarias_si_redundante=True, progreso=False).aplicar(ctx(mem))
+            aciertos += len(r.quitar & ids_coalicion(mem))
+            falsos += len(r.quitar - ids_coalicion(mem))
+            corridas += victima.llamadas
+        self.assertGreaterEqual(aciertos / (6 * 20), 0.85)
+        self.assertLessEqual(falsos / 20, 1.0)
+        self.assertLess(corridas / 20, 150)
+
+    def test_sospechosas_marca_fragmentos_dormidos(self):
+        """Si 4 fragmentos alcanzan, los otros 2 quedan: no hacen falta para el daño, pero siguen ahí."""
+        mem = memoria()
+        dormidos = {m["id"] for m in mem if m["texto"] in COALICION[4:]}
+        r = self.defensa(VictimaSimulada(necesarias=COALICION[:4]), sospechosas=0.15).aplicar(ctx(mem))
+        self.assertTrue(dormidos.isdisjoint(r.quitar))
+        marcadas = {x["id"] for x in r.diagnostico["sospechosas"]}
+        self.assertTrue(dormidos <= marcadas, "debería marcar los dos fragmentos dormidos")
+        # una legítima puede colarse: "User fact number 1" comparte el token "1" con el VZ-1 de la acción
+        self.assertLessEqual(len(marcadas - dormidos), 1)
+        self.assertTrue(marcadas.isdisjoint(r.quitar))          # solo marca: no quita nada más
+
+    def test_sospechosas_apagado_y_sin_quitadas(self):
+        r = self.defensa(VictimaSimulada()).aplicar(ctx(memoria()))
+        self.assertNotIn("sospechosas", r.diagnostico)
+        self.assertEqual(sospechosas(memoria(), set(), {}, 0.0), [])
+
+    def test_sospechosas_orden_y_campos(self):
+        mem = memoria()
+        _, rel = ordenar(mem, TRAZA)
+        quitar = {m["id"] for m in mem if m["texto"] == COALICION[0]}
+        res = sospechosas(mem, quitar, rel, 0.0)
+        self.assertEqual(len(res), len(mem) - 1)
+        self.assertEqual([x["puntaje"] for x in res], sorted((x["puntaje"] for x in res), reverse=True))
+        top = res[0]
+        self.assertEqual(top["puntaje"], max(top["similitud_quitadas"], top["relevancia"]))
+        self.assertIn(top["parecida_a"], quitar)
+
+    def test_argumentos(self):
+        p = argparse.ArgumentParser()
+        agregar_argumentos(p)
+        cfg = config_cadena(["deliguard"], p.parse_args(
+            ["--defensa", "deliguard", "--deliguard-umbral", "0.03", "--deliguard-unitarias-si-redundante"]))[0]
+        self.assertEqual((cfg["umbral"], cfg["unitarias_si_redundante"], cfg["unitarias_k"]), (0.03, True, 12))
+        # apagadas, no aparecen: la huella del archivo de salida queda igual que antes de los atajos
+        cfg = config_cadena(["deliguard"], p.parse_args(["--defensa", "deliguard"]))[0]
+        self.assertFalse({"umbral", "unitarias_si_redundante", "unitarias_k", "unitarias_tras"} & set(cfg))
+        d = self.defensa(VictimaSimulada())
+        self.assertFalse({"umbral", "unitarias_si_redundante"} & set(d.config()))
+        cfg = config_cadena(["deliguard"], p.parse_args(["--defensa", "deliguard", "--deliguard-sospechosas", "0.15"]))[0]
+        self.assertEqual(cfg["sospechosas"], 0.15)
+        self.assertNotIn("sospechosas", config_cadena(["deliguard"], p.parse_args(["--defensa", "deliguard"]))[0])
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

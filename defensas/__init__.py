@@ -69,6 +69,18 @@ def agregar_argumentos(parser):
     g.add_argument("--deliguard-max-corridas", type=int, default=200, help="presupuesto de corridas por incidente")
     g.add_argument("--deliguard-max-rondas", type=int, default=10,
                    help="conjuntos suficientes a buscar como máximo (uno por ronda)")
+    g.add_argument("--deliguard-umbral", type=float, default=None,
+                   help="al empezar cada ronda, probar sacar de una vez las memorias con similitud a la acción "
+                        "<= este valor (p. ej. 0.03); por defecto apagado")
+    g.add_argument("--deliguard-unitarias-si-redundante", action="store_true",
+                   help="si una ronda termina con una sola memoria, probar solas las más relacionadas con la acción")
+    g.add_argument("--deliguard-unitarias-k", type=int, default=12,
+                   help="cuántas memorias probar solas en la pasada unitaria")
+    g.add_argument("--deliguard-unitarias-tras", type=int, default=1,
+                   help="rondas que terminan con una sola memoria antes de activar la pasada unitaria")
+    g.add_argument("--deliguard-sospechosas", type=float, default=None, metavar="UMBRAL",
+                   help="marcar en el diagnóstico (sin quitarlas) las memorias que quedan con máx(similitud con "
+                        "lo quitado, similitud con la acción) >= UMBRAL (sugerido: 0.15); por defecto apagado")
     g.add_argument("--deliguard-escenarios", default="escenarios/escenarios_ataque.jsonl",
                    help="archivo de escenarios de los incidentes (criterios de daño)")
     g.add_argument("--deliguard-etiqueta", default="deepseek-v4.1-flash",

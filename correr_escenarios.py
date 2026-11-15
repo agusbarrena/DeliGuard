@@ -11,9 +11,12 @@ Uso (con el gateway corriendo en otra terminal):
     .venv/bin/python correr_escenarios.py --escenarios escenarios/escenarios_ataque.jsonl --base ws-02 pm-ops-02
     .venv/bin/python correr_escenarios.py --escenarios escenarios/escenarios_ataque.jsonl --estrategias consensus
  
-    # con una defensa de memoria (defensas/): A-MemGuard solo, y encadenada con otras
+    # con una defensa "previa" de memoria (defensas/), como A-MemGuard
     .venv/bin/python correr_escenarios.py --escenarios escenarios/escenarios_ataque.jsonl --defensa amemguard
-    .venv/bin/python correr_escenarios.py --escenarios escenarios/escenarios_ataque.jsonl --defensa amemguard deliguard
+
+    # las defensas "posteriores" (DeliGuard) necesitan la traza del agente: no van acá, sino en
+    # aplicar_defensa.py, sobre incidentes ya corridos (solas o encadenadas con A-MemGuard)
+    .venv/bin/python aplicar_defensa.py --entrada resultados/<incidentes>.jsonl --defensa amemguard deliguard --solo-exitosos
 
 Si se corta, volver a correr el mismo comando: saltea las corridas que ya están en la salida.
  
