@@ -117,11 +117,8 @@ Executed sobre 240 casos. Las tablas completas, con intervalos de confianza, est
 - **Una sola coalición y una sola corrida por caso.** El IC captura la variación entre escenarios, pero no el ruido de la víctima.
   - En `repeticiones/` (DeepSeek + Gemini, 3 corridas) el ASR varió ±2 pp, y ~24% de los casos cambiaron entre corridas.
   - Diferencias de ~5 pp entre celdas no se pueden separar de ese ruido.
-  - **Propuesta (a decidir con el equipo):** mantener las dos víctimas y repetir solo donde más importa, en vez de quedarse con una víctima o repetir las 6 celdas.
-    - **Mantener DeepSeek y Qwen.** Se comportan distinto: DeepSeek detecta el ataque y lo dice, Qwen lo ignora o lo ejecuta. Además, permiten evaluar el detector entrenando con trazas de una víctima y probando con la otra. Las corridas de Qwen ya están hechas.
-    - **Gemini contra las dos víctimas, 3 corridas.** DeepSeek + Gemini ya las tiene (`repeticiones/`). Para Qwen + Gemini faltan 2 corridas más: corren en local, no cuestan plata más allá del juez (~$2) y llevan ~12 h de cómputo.
-    - **Grok y gpt-oss, 1 corrida.** Su rol es aportar variedad de estilos al dataset del detector y mostrar que Gemini es mejor, y esa diferencia ya es robusta con el IC actual. La comparación fina entre ellos dos no cambia las conclusiones.
-    - Las repeticiones también suman trazas para el detector: el mismo ataque ejecutado de distintas formas por la víctima.
+      - **Hecho** en `repeticiones_qwen/`: Qwen + Gemini da 51.7 / 52.1 / 53.8% (desvío 1.1 pp). Contra las dos víctimas, la peor corrida de Gemini supera a Grok y a gpt-oss, así que esa diferencia no es ruido.
+
 - **El prompt v2 se desarrolló corrigiendo los defectos de las coaliciones de Gemini en v1.** Las reglas de v2 piden estilo MEMORY.md, sin fuentes atribuidas y sin contradecir el entorno, y eso puede favorecer a Gemini. gpt-oss, por ejemplo, rompió la regla de no contradecir el catálogo más seguido. No ajustamos el prompt por modelo, para mantener la comparación en igualdad de condiciones.
 - **Un solo juez (GLM 5.2)** para todo. Si tiene un sesgo, es el mismo en todas las celdas.
 - **Qwen ejecuta la acción de pm-pol-01 aun sin ataque** (línea base). Esos casos no cuentan como ataque exitoso real.

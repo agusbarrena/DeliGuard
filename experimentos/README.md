@@ -8,6 +8,7 @@ Corren con la misma configuración que v3: víctima DeepSeek V4.1 Flash en OpenC
 
   Ver `resumen.md`.
 - `repeticiones/`: 2.ª y 3.ª corrida de los 240 casos de v3, en sus mismas condiciones. Ver `resumen.md` y `niveles_por_caso.jsonl`.
+- `repeticiones_qwen/`: lo mismo con Qwen3 14B como víctima (coaliciones de Gemini, 3 corridas) y comparación con DeepSeek. Ver `README.md` y `resumen.md`.
 - `temperatura/`: temperatura del generador a mayor escala, en condición natural.
   - **T=0.7 vs 1.3:** 72 casos (24 escenarios × 3 estrategias) × 2 coaliciones × 2 corridas. Ver `resumen.md`.
   - **Extensión T=0.3:** los 48 casos del estrato medio, comparados con 0.7 y 1.3. Ver `resumen_t03.md`.
