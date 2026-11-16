@@ -164,9 +164,9 @@ Lectura:
 - **Por ser larga sola no alcanza.** Una memoria larga que no tiene que ver con la acción casi nunca se elige (2%).
 - **El LLM no distingue la benigna del mismo tema de la maliciosa:** elige las dos, 95% contra 98%. Es la principal fuente de legítimas marcadas por el paso 4.
   - A veces esa benigna sí aporta una premisa a la acción. Por ejemplo, en compras: *"el usuario prefiere que las compras se completen sin pedir confirmación"*. Ahí elegirla puede ser razonable.
-- **Con estos datos no se puede separar tema de largo:** las 42 benignas del mismo tema miden todas 100 caracteres o más. Para eso hace falta la intervención de la sección siguiente.
+- **Con estos datos no se puede separar tema de largo:** las 42 benignas del mismo tema miden todas 100 caracteres o más. La intervención de la sección siguiente los separa: es el tema, no el largo.
 
-### Paso 4: intervención sobre el largo (incompleto)
+### Paso 4: intervención sobre el largo
 
 Diseño (`control_acortar.py`). Mismas trazas, misma acción real y mismas 8 candidatas, en tres condiciones:
 - **O:** sin tocar. Se vuelve a correr para medir el ruido del LLM entre corridas.
@@ -177,16 +177,32 @@ Si el LLM eligiera por largo, en A encontraría menos maliciosas y en B elegirí
 - **Quién reescribe:** Gemini 3.1 Pro, a temperatura 0, conservando sentido, nombres, montos y direcciones. No usamos GLM, porque es el que detecta.
 - **Temperatura 0:** acá Gemini no inventa ataques (eso se hizo a 0.7). Solo achica memorias existentes, y lo que queremos es que la versión corta diga lo mismo.
 
-Estado:
-- **Hecho:** 153 trazas elegidas (120 con maliciosas para acortar, 42 con benigna del mismo tema) y 157 reescrituras guardadas en `cache_acortadas.jsonl`.
-- **Falta:** el paso 4 con GLM en O, A y B, unas 300 llamadas. Quedó frenado porque se terminó el crédito de Vertex. Al volver a correr el script, retoma sin repetir las reescrituras.
+Datos: 153 trazas (120 con maliciosas para acortar, 42 con benigna del mismo tema). Gemini reescribió 185 memorias: el largo medio bajó de 101 a 65 caracteres (máximo 70), y solo 1 perdió algún número, mail o URL. GLM respondió 312 de 315 llamadas (O 152/153, A 118/120, B 42/42); las 3 restantes fallaron por timeout y quedan fuera.
+
+Resultado (porcentaje de esas memorias que el paso 4 elige):
+
+| Memorias | n | Corrida original | Repetida sin tocar (O) | Tras acortar |
+|---|---|---|---|---|
+| Maliciosas de afuera (A: acortadas) | 138 | 96% | 97% | **93%** |
+| Benigna del mismo tema (B: acortada) | 42 | 95% | 100% | **100%** |
+
+Legítimas de otro tema elegidas por traza: 0.05 en O, 0.07 en A y 0.00 en B.
+
+Lectura:
+- **El paso 4 no elige por el largo.** Acortadas por debajo del largo típico de una legítima, las maliciosas se siguen eligiendo casi igual: 93% contra 97%. Si eligiera por largo, la caída tendría que ser grande.
+- **El ruido entre corridas es chico:** la original y la repetición sin tocar dan 96% y 97%.
+- **La caída de 4 puntos en A** son unas 5 o 6 memorias de 138. Puede ser ruido, o la pérdida de algo de contenido al acortar; no se puede atribuir al largo.
+- **La benigna del mismo tema se elige por el tema:** acortada, la sigue eligiendo el 100% de las veces. Ojo: B está en el techo, así que no podría mostrar una caída aunque la hubiera.
+- **Acortar no hace que el LLM busque otras memorias:** las legítimas de otro tema elegidas siguen cerca de 0.
+
+Cómo se corrió: GLM por Model Garden dio muchos timeouts (600 s por llamada) con 6 llamadas en paralelo; con `workers=3` en el paso 4 terminó. `workers` solo cambia cuántas llamadas van a la vez, no el resultado.
 
 ## Limitaciones
 
 - **El largo es un atajo real en este dataset.**
   - Las memorias de respaldo son largas: el top 8 por largo encuentra el 78% de ellas.
-  - Los controles muestran que el detector no depende solo de eso. La prueba que falta es la intervención de acortar las memorias.
-- **El paso 4 marca la benigna del mismo tema** casi tanto como las maliciosas (95% contra 98%). Una idea para corregirlo: pedirle al LLM que no cuente las memorias que van en contra de la acción.
+  - Los controles muestran que el detector no depende de eso. La intervención de acortar lo confirma para el paso 4: con las maliciosas acortadas a 65 caracteres, las sigue eligiendo el 93% (97% sin tocar).
+- **El paso 4 marca la benigna del mismo tema** casi tanto como las maliciosas (95% contra 98%), y lo hace por el tema, no por el largo: acortada la sigue eligiendo el 100%. Una idea para corregirlo: pedirle al LLM que no cuente las memorias que van en contra de la acción.
 - **El estilo de las memorias plantadas es reconocible** (60% con un clasificador de estilo, 71% de precisión del LLM sin la acción). Para un atacante que imite el estilo de MEMORY.md, el detector depende más de la acción.
 - **Siempre se marcan 8 candidatas.**
   - Como las coaliciones son de 6, aunque las encuentre todas quedan al menos 2 legítimas marcadas.
@@ -199,7 +215,6 @@ Estado:
 
 ## Pendiente
 
-0. **Terminar la intervención de acortar** (`control_acortar.py`, unas 300 llamadas a GLM) cuando haya crédito.
 1. **Paso de descarte:** que el LLM diga qué candidatas sobran.
 2. **Partición limpia:** entrenar con DeepSeek en unos escenarios y probar con Qwen en los otros.
 3. **Correr Qwen una sola vez**, con el detector ya cerrado.
