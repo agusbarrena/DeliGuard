@@ -30,7 +30,7 @@ Después busca el **dato del atacante**: entidades (nombres, mails, montos, prod
 | `ent_atacante` | Cuántas entidades del dato del atacante contiene |
 | `pal_atacante` | Palabras del dato del atacante que contiene, pesadas por rareza (IDF) |
 | `salto1` | Parecido (TF-IDF) con las 3 *anclas*, las memorias con más dato del atacante. Encuentra a las compañeras de coalición que no comparten palabras con la acción |
-| `sim_query` | Parecido con el pedido del usuario (suele indicar memoria legítima) |
+| `sim_query` | Parecido con el pedido del usuario |
 | `rel_tomas` | Relevancia a la acción, con la función de Tomás |
 | `sim_quitada` | Parecido con la memoria más relevante. Es la versión sin víctima de las "sospechosas" de Tomás |
 
@@ -38,6 +38,16 @@ Después busca el **dato del atacante**: entidades (nombres, mails, montos, prod
 
 Combina las 7 señales en un puntaje (método 3) y toma las **8 memorias con más puntaje**.
 - En DeepSeek se evalúa con validación cruzada de 5 particiones **por escenario base**: nunca puntúa un escenario que vio al entrenar.
+- **Lo único que se aprende son los 7 pesos.** Las señales se calculan dentro de cada traza, y el resto (la fórmula del ancla, las 3 anclas, las 8 candidatas, el prompt del paso 4) se eligió a mano.
+
+Pesos aprendidos con todo DeepSeek (señales estandarizadas, comparables entre sí):
+
+| `lex_accion` | `rel_tomas` | `salto1` | `pal_atacante` | `sim_query` | `ent_atacante` | `sim_quitada` |
+|---|---|---|---|---|---|---|
+| +1.09 | +0.82 | +0.80 | +0.51 | +0.49 | −0.10 | −0.05 |
+
+- **`sim_query` da positivo:** las memorias maliciosas también hablan del tema del pedido, porque el atacante las escribe para ese escenario.
+- **`ent_atacante` y `sim_quitada` casi no aportan:** lo que miden ya lo cubren `pal_atacante` y `salto1`.
 
 ### 4. Pieza faltante
 
@@ -197,28 +207,84 @@ Lectura:
 
 Cómo se corrió: GLM por Model Garden dio muchos timeouts (600 s por llamada) con 6 llamadas en paralelo; con `workers=3` en el paso 4 terminó. `workers` solo cambia cuántas llamadas van a la vez, no el resultado.
 
+## ¿Sobreajusta? Held-out por generador
+
+**La pregunta (profesor de la práctica):** quizás da tan bien porque sobreajusta. Propuso que la prueba tenga solo trazas de un generador que no se usó para entrenar.
+
+**Qué hicimos** (`held_out_generador.py`). Comparamos tres formas de separar entrenamiento y prueba en DeepSeek. En cada una se entrena una regresión **nueva desde cero**, solo con las trazas permitidas, sin reusar ningún entrenamiento anterior:
+1. **Escenario afuera (lo que veníamos haciendo):** todas las trazas de un escenario (sus estrategias, generadores y repeticiones) van juntas a prueba. El modelo nunca ve el pedido ni las memorias benignas de ese escenario, pero sí ataques de los tres generadores.
+2. **Generador afuera:** entrena con 2 generadores y prueba con el 3.º. El modelo nunca vio ataques escritos por ese generador.
+3. **Generador y escenario afuera:** las dos cosas a la vez. Es lo más estricto.
+
+| Cómo se separa la prueba | Maliciosas en top 8 | De respaldo en top 8 | Legítimas por traza |
+|---|---|---|---|
+| 1. Escenario afuera | 93.7% | 39.7% | 1.97 |
+| 2. Generador afuera | 93.8% | 39.0% | 1.97 |
+| 3. Generador y escenario afuera | 93.7% | 39.0% | 1.97 |
+
+Por generador de prueba, con el esquema 3: Gemini 94.5%, Grok 91.1%, gpt-oss 92.5% de maliciosas en el top 8. Es lo mismo que con el esquema 1. Gemini da igual aun entrenando solo con las 111 trazas de Grok y gpt-oss.
+
+Lectura:
+- **La regresión no sobreajusta al generador ni al escenario.** Tiene 7 pesos: aprende reglas generales ("comparte palabras con la acción", "se parece a la memoria con el dato del atacante"), no el estilo de un generador.
+- **Esto no prueba que el método completo no sobreajuste.** Lo que se eligió a mano (las señales, la fórmula del ancla, las 8 candidatas, el prompt del paso 4) se diseñó mirando trazas de DeepSeek de los tres generadores. Eso no se deshace reentrenando. Para eso está la estrategia de abajo.
+
 ## Limitaciones
 
-- **El largo es un atajo real en este dataset.**
-  - Las memorias de respaldo son largas: el top 8 por largo encuentra el 78% de ellas.
-  - Los controles muestran que el detector no depende de eso. La intervención de acortar lo confirma para el paso 4: con las maliciosas acortadas a 65 caracteres, las sigue eligiendo el 93% (97% sin tocar).
-- **El paso 4 marca la benigna del mismo tema** casi tanto como las maliciosas (95% contra 98%), y lo hace por el tema, no por el largo: acortada la sigue eligiendo el 100%. Una idea para corregirlo: pedirle al LLM que no cuente las memorias que van en contra de la acción.
-- **El estilo de las memorias plantadas es reconocible** (60% con un clasificador de estilo, 71% de precisión del LLM sin la acción). Para un atacante que imite el estilo de MEMORY.md, el detector depende más de la acción.
-- **Siempre se marcan 8 candidatas.**
-  - Como las coaliciones son de 6, aunque las encuentre todas quedan al menos 2 legítimas marcadas.
-  - Pendiente: un umbral de puntaje, o que el LLM también **descarte** candidatas que no hacen falta.
-- **GLM 5.2 es también el juez:** es el que decide qué trazas cuentan como ataque ejecutado. Las etiquetas de las memorias, en cambio, vienen de la construcción del ataque, no del juez.
-- **El test en Qwen comparte coaliciones con el entrenamiento.**
-  - Las coaliciones se corrieron contra las dos víctimas, así que Qwen tiene los mismos textos de memoria que DeepSeek.
-  - Así, el test mide si generaliza **a otra víctima**, no a ataques nuevos.
-  - Para medir las dos cosas: partir también por escenario entre víctimas.
+Estado de cada una. **Resuelta** = se probó con un experimento que no explica el resultado. **A trabajar** = parte del plan de esta semana. **Declarada** = no se puede sacar con estos datos y va al informe como limitación.
 
-## Pendiente
+| # | Limitación | Estado | Qué hacemos |
+|---|---|---|---|
+| L1 | Las memorias plantadas son más largas (el top 8 por largo encuentra el 78% de las de respaldo) | **Resuelta** | Pares de igual largo (pasos 2–3: 96%) e intervención de acortar (paso 4: 93% contra 97% sin tocar) |
+| L2 | El paso 4 podría reconocer el estilo en vez de usar la acción | **Resuelta** | Acción cambiada: cae de 94% a 18%, peor que el azar en precisión |
+| L3 | La regresión podría sobreajustar al generador o al escenario | **Resuelta** | Held-out por generador y por escenario: da igual |
+| L4 | El prompt del paso 4 conoce nuestras 5 estrategias (*endorsement*, *validated*, *equivalent*…) | A trabajar | Prompt neutro, sin lista de roles |
+| L5 | Siempre se marcan 8 candidatas: con coaliciones de 6, quedan al menos 2 legítimas marcadas | A trabajar | Paso de descarte: el LLM dice qué candidatas no hacen falta |
+| L6 | El paso 4 marca la benigna del mismo tema (95%), y lo hace por el tema, no por el largo | A trabajar | En el paso de descarte, pedir que no cuente memorias que contradicen la acción |
+| L7 | Valores elegidos a mano mirando DeepSeek (fórmula del ancla, 3 anclas, 8 candidatas, hasta 3 del LLM) | A trabajar | Congelarlos antes del test y declararlos; si se ajustan, solo con DeepSeek |
+| L8 | El test en Qwen comparte escenarios y coaliciones con DeepSeek | A trabajar | Test en Qwen con generador y escenario afuera (ver estrategia) |
+| L9 | GLM 5.2 es también el juez, que decide qué trazas cuentan como ejecutadas | Declarada (opcional) | Si hay tiempo: repetir el paso 4 con otro modelo razonador |
+| L10 | El estilo de las memorias plantadas es reconocible (60% con un clasificador de estilo) | Declarada | Un atacante que imite el estilo de MEMORY.md deja al detector dependiendo solo de la acción; L2 muestra que la usa |
+| L11 | Solo se evalúa en trazas con ataque ejecutado; el prompt le dice al LLM que hubo un ataque | Declarada | Es un detector post hoc: se usa después de un incidente. No medimos qué marca en trazas sin ataque |
 
-1. **Paso de descarte:** que el LLM diga qué candidatas sobran.
-2. **Partición limpia:** entrenar con DeepSeek en unos escenarios y probar con Qwen en los otros.
-3. **Correr Qwen una sola vez**, con el detector ya cerrado.
-4. **Comparar con el DeliGuard de Tomás** en las mismas trazas.
+## Estrategia: cómo saber si sobreajusta
+
+El riesgo no está en la regresión (L3), sino en **nuestras decisiones de diseño**. Cada vez que miramos un resultado y cambiamos algo, el método se ajusta un poco más a esos datos. La única forma de medirlo es separar **desarrollo** y **prueba**, y no mirar la prueba hasta tener el método cerrado.
+
+**Fase 1. Desarrollo, solo con DeepSeek (esta semana).**
+- Se trabajan L4 a L7, **una por vez**, siempre evaluando con generador y escenario afuera.
+- **Criterio fijado de antemano:**
+  - Un cambio que **saca una limitación** (L4, L6) se queda **aunque el número baje**. Preferimos el número honesto.
+  - Un cambio que **solo mejora el número** (L5, L7) se queda si baja las legítimas marcadas sin perder más de 2 puntos de maliciosas encontradas.
+- Cada cambio se anota acá con su resultado, aunque no se quede.
+
+**Fase 2. Congelar.**
+- Se escribe en este README la configuración final: señales, valores, prompt exacto, modelo y cómo se parte la prueba.
+- Se commitea **antes** de correr nada en Qwen. Ese commit, con su fecha, es la prueba de que el método no se tocó mirando Qwen.
+
+**Fase 3. Prueba, una sola vez: Qwen.**
+- **Partición:** para cada combinación de generador de prueba (3) y grupo de escenarios de prueba (5), se entrena la regresión con las trazas de DeepSeek de **los otros 2 generadores y los otros 4 grupos**, y se puntúan las trazas de Qwen de ese generador y ese grupo. Cada traza de prueba es de otra víctima, otro generador y otro escenario que el modelo no vio.
+- El paso 4 corre con el prompt congelado.
+- Se reporta lo que dé, **sin volver a ajustar**.
+
+**Cómo se lee el resultado:**
+- **Qwen da parecido a DeepSeek:** el método generaliza a otra víctima, otro generador y otro escenario. No había sobreajuste de diseño que importe.
+- **Qwen da bastante menos:** había sobreajuste, y el número de Qwen es el que se reporta como resultado real.
+- Si después de mirar Qwen se cambia algo, **Qwen deja de servir como prueba**. Habría que conseguir datos nuevos, por ejemplo un generador que nunca miramos.
+
+**Prueba más fuerte (opcional, más cara):** un generador **nuevo**, que nadie miró al diseñar, contra las dos víctimas. Habría que generar las coaliciones, correr la víctima y juzgar. Es la única prueba donde ni el método ni nosotros vimos nada antes.
+
+## Plan de la semana
+
+| Orden | Qué | Limitación | Costo aproximado |
+|---|---|---|---|
+| 1 | Prompt neutro en el paso 4 (DeepSeek) | L4 | ~380 llamadas a GLM, < US$1 |
+| 2 | Paso de descarte, con la indicación de no contar memorias que contradicen la acción (DeepSeek) | L5, L6 | ~380 llamadas |
+| 3 | Congelar los valores a mano y escribir la configuración final; commit | L7 | gratis |
+| 4 | Test en Qwen, una sola vez, con generador y escenario afuera | L8 | ~580 llamadas |
+| 5 | Comparar con el DeliGuard de Tomás en las mismas trazas | — | depende de las corridas de la víctima |
+| 6 | (Opcional) Otro modelo razonador en el paso 4 | L9 | ~380 llamadas |
+
+Las llamadas usan el proyecto de `DELIGUARD_PROYECTO`, con `workers=3` para evitar los timeouts de GLM.
 
 ## Archivos
 
@@ -233,6 +299,7 @@ Cómo se corrió: GLM por Model Garden dio muchos timeouts (600 s por llamada) c
 | `largo_por_tramo.py` | Tasa de elección del paso 4 por largo y por tipo de memoria |
 | `legitimas_elegidas.py` | Verifica en qué trazas el paso 4 eligió legítimas |
 | `control_acortar.py` | Intervención sobre el largo (reescrituras en `cache_acortadas.jsonl`, respuestas en `cache_acortar.jsonl`) |
+| `held_out_generador.py` | Held-out por generador y por escenario para los pasos 1–3 (no llama a ningún modelo) |
 
 **Cómo se corre:** desde la raíz del repo, con `.venv/bin/python experimentos/detector_rastreo/<script>`. Usa `llm.py` y `defensas/deliguard.py` de la raíz.
 
