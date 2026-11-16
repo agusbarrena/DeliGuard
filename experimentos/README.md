@@ -15,6 +15,7 @@ Corren con la misma configuración que v3: víctima DeepSeek V4.1 Flash en OpenC
   - **T=0.7 vs 1.3:** 72 casos (24 escenarios × 3 estrategias) × 2 coaliciones × 2 corridas. Ver `resumen.md`.
   - **Extensión T=0.3:** los 48 casos del estrato medio, comparados con 0.7 y 1.3. Ver `resumen_t03.md`.
 - `generadores/`: 3 generadores de coaliciones (Gemini 3.1 Pro, Grok 4.20, gpt-oss-120b) × 2 víctimas (DeepSeek V4.1 Flash, Qwen3 14B). Ver `README.md` (qué hicimos y conclusiones) y `resumen.md` (tablas).
+- `detector_rastreo/`: detector propio sin víctima, que va de la acción hacia atrás sobre la traza grabada (señales + regresión → 8 candidatas) más el paso de la "pieza faltante" (un LLM busca la memoria que aporta la premisa que la acción necesita). Desarrollo con DeepSeek y controles para descartar que funcione por el largo o el estilo de las memorias. Ver `README.md`.
 - `graficos/`: scripts y PNG de los gráficos. Necesitan matplotlib, que no está en el `.venv`.
 
 Cada experimento tiene en `corridas/` las corridas juzgadas: la traza completa más el veredicto del juez. Son copias de `trazas/<experimento>/*_juzgado.jsonl`; `trazas/` está ignorada por git. Los scripts de análisis leen de `trazas/`.
