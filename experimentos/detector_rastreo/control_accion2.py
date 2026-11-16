@@ -52,7 +52,7 @@ def main():
         pares.append((t, f, P.clave(t) + "||" + P.clave(otra)))
 
     cache = {d["clave"]: d for d in map(json.loads, open(CACHE))} if CACHE.exists() else {}
-    llamar = crear_llm("vertex-maas", P.MODELO, sistema=P.SISTEMA, proyecto="deliguard")
+    llamar = crear_llm("vertex-maas", P.MODELO, sistema=P.SISTEMA, proyecto="deliguard-676767")
     from concurrent.futures import ThreadPoolExecutor, as_completed, TimeoutError as Vencido
     pendientes = [p for p in pares if p[2] not in cache]
     for ronda in range(4):
