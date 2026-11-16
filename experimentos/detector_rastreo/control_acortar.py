@@ -102,7 +102,7 @@ def main():
           f"{sum(1 for x in sel if x[3])} con benigna del mismo tema para acortar", flush=True)
 
     # 1) reescritura con Gemini
-    reesc = crear_llm("vertex", REESCRIBE, sistema=SIS_REESC, proyecto="deliguard-676767", region="global")
+    reesc = crear_llm("vertex", REESCRIBE, sistema=SIS_REESC, proyecto=R.PROYECTO, region="global")
     texto = lambda t, i: next(m["texto"] for m in t["memoria"] if m["id"] == i)
 
     def acortar(arg):
@@ -126,7 +126,7 @@ def main():
     acort = en_paralelo(tareas, acortar, C_REESC, leer(C_REESC), workers=6, etiqueta="reescritura")
 
     # 2) paso 4 con GLM en las tres condiciones, mismas candidatas
-    glm = crear_llm("vertex-maas", P.MODELO, sistema=P.SISTEMA, proyecto="deliguard-676767")
+    glm = crear_llm("vertex-maas", P.MODELO, sistema=P.SISTEMA, proyecto=R.PROYECTO)
 
     def version(t, cond):
         if cond == "O":

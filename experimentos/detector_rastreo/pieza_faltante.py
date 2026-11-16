@@ -97,7 +97,7 @@ def main():
         ts = ts[:a.n]
 
     cache = cargar_cache()
-    llamar = crear_llm("vertex-maas", MODELO, sistema=SISTEMA, proyecto="deliguard-676767")
+    llamar = crear_llm("vertex-maas", MODELO, sistema=SISTEMA, proyecto=R.PROYECTO)
     for t in ts:
         s = puntaje(t, t["_filas"])
         t["_cand"], t["_s"] = sorted(range(len(s)), key=lambda i: -s[i])[:R.K_CANDIDATAS], s

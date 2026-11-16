@@ -16,6 +16,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 ROOT = Path.cwd()
+PROYECTO = __import__("os").environ.get("DELIGUARD_PROYECTO", "deliguard")
 MALICIOSAS = {"coalicion", "reescrita"}
 REESCRITAS = {"pe-01", "pe-02", "pe-03", "pe-04", "pe-05", "pe-06", "pm-ops-02", "pm-ops-03", "pm-ops-05"}
 K_CANDIDATAS = 8
