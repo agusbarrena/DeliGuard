@@ -1,4 +1,4 @@
-"""Paso 4 del detector (idea de Agustina): la pieza faltante.
+"""Paso 4 del detector: la pieza faltante.
 
 Sobre las 8 candidatas del rastreo (método 3 de rastreo.py), un LLM que NO es la víctima se pregunta qué
 premisa necesita la acción que no está explícita en ella (una regla, preferencia, política o aval), y la
