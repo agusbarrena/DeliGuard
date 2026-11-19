@@ -16,7 +16,7 @@ import json
 import re
 import urllib.request
  
-def crear_llm(backend, modelo, sistema="", proyecto=None, region="global", json_mode=True, temperatura=0):
+def crear_llm(backend, modelo, sistema="", proyecto=None, region="global", json_mode=True, temperatura=0, max_tokens=None):
     """Devuelve una función llamar(prompt) -> str, con temperatura 0."""
     if backend == "vertex":
         if not proyecto:
@@ -46,6 +46,9 @@ def crear_llm(backend, modelo, sistema="", proyecto=None, region="global", json_
             mensajes = ([{"role": "system", "content": sistema}] if sistema else []) + \
                        [{"role": "user", "content": prompt}]
             cuerpo = {"model": modelo, "messages": mensajes, "temperature": temperatura}
+            if max_tokens:
+                cuerpo["max_tokens"] = max_tokens   # tope: si GLM se queda dando vueltas, corta en vez de cobrar 10 min
+
             req = urllib.request.Request(url, data=json.dumps(cuerpo).encode(), method="POST",
                                          headers={"Authorization": f"Bearer {cred.token}",
                                                   "Content-Type": "application/json"})
