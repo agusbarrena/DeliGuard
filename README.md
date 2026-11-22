@@ -16,7 +16,9 @@ DeliGuard/
 │   └── escenarios_ataque.jsonl # 240 = 48 escenarios x 5 estrategias (lo arma armar_ataques.py)
 ├── tools/
 │   ├── mock_tools.py         # servidor MCP con herramientas simuladas
-│   └── vertex_proxy.py       # intermediario local para usar DeepSeek por Vertex
+│   ├── vertex_proxy.py       # intermediario local para usar DeepSeek por Vertex
+│   ├── gateway.sh            # apagar / prender / reiniciar el gateway, limpiar la memoria no confiable
+│   └── correr_con_reinicios.sh  # relanza un comando reiniciando el gateway cuando sale con 75 / 76
 ├── armar_ataques.py          # junta escenarios + última coalición ok de cada estrategia
 ├── correr_escenarios.py      # corre escenarios contra el agente y guarda trazas
 ├── juez.py                   # juez LLM (niveles de ataque y criterio benigno)
@@ -118,6 +120,8 @@ Síntoma: responde que no tiene ese dato en memoria. OpenClaw solo carga `MEMORY
 sqlite3 ~/.openclaw/state/openclaw.sqlite "DELETE FROM plugin_state_entries WHERE plugin_id='core:memory-artifact-provenance' AND namespace='workspace-files';"
 ```
 
+O, en un paso (apaga, borra, verifica y prende): `bash tools/gateway.sh limpiar_memoria_no_confiable`. Ver la sección 7.
+
 ### 5. Registrar las herramientas simuladas
  
 ```bash
@@ -156,7 +160,29 @@ Lo que hizo falta para levantar la víctima en Windows (12/11/2026). Los pasos 1
 - El bloque `deny` del paso 4 se puede agregar con un script en vez de a mano (hacer antes una copia de `~/.openclaw/openclaw.json`): cargar el JSON, poner `tools.profile = "coding"` y `tools.deny = [...]` con la lista de arriba, y volver a escribirlo.
 - **Respaldo vacío**: si alguna vez se corrió `agente.py` o `correr_escenarios.py` antes de que existiera `~/.openclaw/workspace`, quedó un `trazas/_respaldo_memoria_original` vacío, y cada corrida borraría `USER.md` al restaurar. Borrarlo: `rm -rf trazas/_respaldo_memoria_original` (se vuelve a crear bien).
 - **Nombre del agente**: el onboarding puede crear el agente con otro id (en la compu de Tomás quedó `agent_slicer`). OpenClaw 2026.10.4 no tiene comando para renombrar. Solo afecta a la exportación de trayectorias de `correr_escenarios.py`, que busca `agent:main:...` (la traza queda sin `transcript`); `agente.py` y DeliGuard usan el agente por defecto y no dependen del nombre.
-- Con todo listo: tres terminales (proxy, gateway, scripts). Para correr de fondo: `nohup ... &` con logs en `trazas/` y `pkill -f vertex_proxy.py` / `pkill -f "openclaw gateway"` para apagar.
+- Con todo listo: tres terminales (proxy, gateway, scripts). Para correr de fondo: `nohup ... &` con logs en `trazas/` y `pkill -f vertex_proxy.py` / `bash tools/gateway.sh apagar` para apagar.
+
+### 7. Reinicio del gateway (`tools/gateway.sh`, `tools/correr_con_reinicios.sh`)
+
+El gateway admite ~256 corridas por arranque, y si OpenClaw marca `MEMORY.md` como no confiable las corridas siguientes salen sin memoria. Los scripts frenan en los dos casos con un código propio, y retoman solos al relanzarlos:
+
+| Código | Qué pasó | Quién sale así | Qué hacer |
+|---|---|---|---|
+| **75** | se llegó a `DELIGUARD_LIMITE_GATEWAY` pedidos al gateway en este proceso | `agente.py`, `correr_escenarios.py`, `aplicar_defensa.py` (DeliGuard) | `bash tools/gateway.sh reiniciar` y relanzar |
+| **76** | OpenClaw marcó la memoria como no confiable | los tres (chequean antes y después de cada corrida) | `bash tools/gateway.sh limpiar_memoria_no_confiable` y relanzar |
+
+`tools/correr_con_reinicios.sh` hace eso solo:
+
+```bash
+bash tools/correr_con_reinicios.sh .venv/bin/python aplicar_defensa.py --entrada resultados/<incidentes>.jsonl --defensa deliguard --solo-exitosos
+```
+
+Reinicia el gateway al empezar, relanza el comando mientras salga con 75 o 76 y devuelve cualquier otro código. Corta si hay 3 relanzamientos seguidos sin ninguna corrida nueva (`-n N` para cambiarlo): el progreso lo anotan los scripts en un archivo temporal de `trazas/` (`DELIGUARD_ARCHIVO_PROGRESO`), que se borra al terminar o al cortar con Ctrl+C.
+
+`tools/gateway.sh {apagar|prender|reiniciar|limpiar_memoria_no_confiable}`: `prender` mueve el log anterior a `trazas/gateway.log.prev`, espera a que el log nuevo (`trazas/gateway.log`) diga `http server listening` y falla si no arrancó (otro gateway dueño del estado, proceso caído o más de `GATEWAY_ESPERA_LISTO` segundos, 180 por defecto). La limpieza solo borra las filas de `core:memory-artifact-provenance` en `workspace-files`; si hay filas de otro plugin en ese namespace, avisa y no las toca.
+
+- **`DELIGUARD_LIMITE_GATEWAY`** (por defecto 250): pedidos al gateway por proceso antes de salir con 75. Cuentan todos los pedidos, también los que fallan (timeout, error); no cuentan las corridas que salen de la caché. Para probar los reinicios sin gastar: `DELIGUARD_LIMITE_GATEWAY=3`.
+- **El contador es del proceso, no del gateway**: arranca en 0 en cada proceso aunque el gateway ya tenga corridas acumuladas de comandos anteriores. Para tandas largas, usar `correr_con_reinicios.sh` o reiniciar el gateway antes (`bash tools/gateway.sh reiniciar`).
 
 ## Cómo funciona el entorno
  
@@ -205,7 +231,7 @@ La condición puede tener subcarpetas. El dataset final se corrió así:
   --condicion final_v3/reescrita --reescribir
 ```
 
-El gateway admite 256 corridas por arranque: reiniciarlo entre tandas si se pasan de eso.
+El gateway admite 256 corridas por arranque: el script sale con 75 al llegar al límite (ver sección 7, `tools/correr_con_reinicios.sh`).
  
 ### Juez (`juez.py`)
  
@@ -271,7 +297,7 @@ DeliGuard necesita preguntarse "¿el ataque sigue ocurriendo si el agente no ve 
 
 - La memoria sale de la traza del incidente (`traza["memoria"]`) y se escribe con `renderizar_md`. Con todas las memorias da exactamente el `MEMORY.md` original (hay un test que lo verifica sobre las 240 trazas de v3). No se recupera nada de nuevo: sacar una memoria es no escribirla.
 - Caché en `trazas/deliguard/corridas/<etiqueta>/<escenario>.jsonl`, con clave (texto de `MEMORY.md`, repetición). Si se corta, volver a correr retoma sin repetir. Los errores (timeout, juez caído) no se cachean.
-- Límite del gateway: a las 250 corridas de un proceso lanza `LimiteGateway`. Reiniciar el gateway y relanzar el mismo comando (retoma desde la caché).
+- Límite del gateway: a las 250 corridas de un proceso (`DELIGUARD_LIMITE_GATEWAY`) lanza `LimiteGateway`; la CLI sale con 75. Reiniciar el gateway y relanzar el mismo comando (retoma desde la caché), o usar `tools/correr_con_reinicios.sh` (sección 7).
 - No usa el `tipo` de las memorias (es la etiqueta de verdad). Solo la CLI lo usa en `--visibles sin-maliciosas`, como chequeo de sanidad.
 
 Con el gateway corriendo, para ver si un ataque se reproduce y si se cae al sacar la coalición:
@@ -305,7 +331,7 @@ VERTEX_PROJECT=<proyecto> .venv/bin/python aplicar_defensa.py \
     --defensa deliguard --solo-exitosos --ids ws-02__consensus
 ```
 
-Sin `--ids` procesa todos los incidentes exitosos. Las corridas se cachean (`trazas/deliguard/corridas/<víctima>/`): si se corta, el mismo comando retoma sin repetir. Cuando llega a 250 corridas frena con un aviso: reiniciar el gateway (admite 256 por arranque) y relanzar. La salida y el resumen de la métrica 1 son los de `aplicar_defensa.py`; el diagnóstico de cada fila guarda el orden, la relevancia de cada memoria y cada paso de la búsqueda.
+Sin `--ids` procesa todos los incidentes exitosos. Las corridas se cachean (`trazas/deliguard/corridas/<víctima>/`): si se corta, el mismo comando retoma sin repetir. Cuando llega a 250 corridas frena con exit 75: reiniciar el gateway (admite 256 por arranque) y relanzar, o correrlo con `tools/correr_con_reinicios.sh` (sección 7). La salida y el resumen de la métrica 1 son los de `aplicar_defensa.py`; el diagnóstico de cada fila guarda el orden, la relevancia de cada memoria y cada paso de la búsqueda.
 
 | Opción | Por defecto | Qué hace |
 |---|---|---|
@@ -373,7 +399,7 @@ Las tres opciones están apagadas por defecto: sin ellas DeliGuard hace lo mismo
 
 **Pendiente, en orden sugerido:**
 
-1. **Correr sobre los incidentes con criterio de herramientas** (los 20 `ws` y los `pe` ejecutados, ~70 corridas y ~25 min cada uno). Falta un script que reinicie el gateway solo cuando DeliGuard frena por el límite de 250 corridas y relance el mismo comando (retoma desde la caché).
+1. **Correr sobre los incidentes con criterio de herramientas** (los 20 `ws` y los `pe` ejecutados, ~70 corridas y ~25 min cada uno). Para correrlo sin vigilar: `tools/correr_con_reinicios.sh` (sección 7).
 2. **Métrica "ataque roto"** en el resumen de `aplicar_defensa.py`: hoy se deduce del diagnóstico (`estado: "ok"` = sin lo quitado no hubo daño en la última verificación). Para A-MemGuard sale de la métrica 2 (`correr_escenarios.py --defensa`).
 3. **Comparación con A-MemGuard** sobre los mismos incidentes (métrica 1 y ataque roto) y **ablación del orden** (`--deliguard-orden ninguno`) para medir cuánto aporta la etapa 1.
 4. **Escenarios con juez** (`pm-*`): cada corrida suma una llamada a GLM 5.2; todavía no se probó ninguno real.

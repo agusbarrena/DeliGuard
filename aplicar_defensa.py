@@ -227,6 +227,11 @@ def main():
             try:
                 finales, agregadas, registro = aplicar_cadena(cadena, ctx)
             except FalloTotalDefensa as e:   # lo más probable es que las siguientes fallen igual
+                from agente import LimiteGateway   # acá y no arriba, como en defensas/deliguard.py
+                from correr_escenarios import SALIDA_LIMITE_GATEWAY, salir
+                if isinstance(e.__cause__, LimiteGateway):   # DeliGuard llegó al límite: exit 75
+                    salir(SALIDA_LIMITE_GATEWAY, f"[{i}/{len(pendientes)}] {t['scenario_id']}: se frena, no se "
+                          f"guarda: {e}")
                 raise SystemExit(f"[{i}/{len(pendientes)}] {t['scenario_id']}: se frena, no se guarda: {e}\n"
                                  "Resolver el problema y volver a correr el mismo comando: retoma donde quedó.")
             except Exception as e:   # timeout, error inesperado...: no se guarda, se reintenta al volver a correr

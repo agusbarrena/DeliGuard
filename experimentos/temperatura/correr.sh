@@ -14,12 +14,8 @@ asegurar_proxy() {
     sleep 3
   fi
 }
-reiniciar_gateway() {   # el gateway admite ~256 corridas por arranque
-  log "reiniciando gateway"
-  pkill -f "openclaw gateway run"; sleep 4
-  (cd openclaw && nohup pnpm -s openclaw gateway run > "$R/trazas/gateway.log" 2>&1 &)
-  for i in $(seq 1 60); do sleep 3; grep -q "\[gateway\].*ready" trazas/gateway.log && break; done
-  log "gateway: $(grep -c '\[gateway\].*ready' trazas/gateway.log) ready"
+reiniciar_gateway() {   # el gateway admite ~256 corridas por arranque (ver tools/gateway.sh)
+  bash tools/gateway.sh reiniciar || { log "ERROR: el gateway no arrancó (ver trazas/gateway.log). Corto acá."; exit 1; }
 }
 tanda() {   # $1 condición; reintenta las corridas con error (gateway nuevo en cada intento)
   for intento in 1 2 3; do
@@ -33,7 +29,7 @@ log "--- generar coaliciones ---"
 for intento in 1 2; do "$PY" experimentos/temperatura/preparar.py 2>&1 | grep -v "^gen .*: ok$"; done
 log "--- víctima rep1 ---"; tanda rep1
 log "--- víctima rep2 ---"; tanda rep2
-pkill -f "openclaw gateway run"
+bash tools/gateway.sh apagar
 log "--- juez (GLM 5.2) ---"
 for c in rep1 rep2; do "$PY" juez.py --condicion "temperatura/$c" "${JUEZ[@]}" 2>&1 | tail -8; done
 log "--- análisis ---"

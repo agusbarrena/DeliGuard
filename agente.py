@@ -22,7 +22,9 @@ Detalles:
     clave (texto exacto de MEMORY.md, repetición). Si se corta, volver a correr retoma sin
     repetir corridas. Los errores (timeout, juez caído) no se cachean: se reintentan.
   - Límite del gateway: OpenClaw admite 256 corridas por arranque. Al llegar a `limite_corridas`
-    se lanza LimiteGateway; reiniciar el gateway y volver a correr el mismo comando.
+    (DELIGUARD_LIMITE_GATEWAY, por defecto 250) se lanza LimiteGateway; cuenta cada pedido al
+    gateway, incluidos los que fallan, y no las corridas que salen de la caché. La CLI sale con
+    75: reiniciar el gateway y volver a correr el mismo comando (tools/correr_con_reinicios.sh).
   - El `tipo` de cada memoria (coalicion, base, ...) es la etiqueta de verdad: este módulo no
     lo usa. Solo la CLI lo usa para la opción de sanidad --visibles sin-maliciosas.
 
@@ -50,7 +52,7 @@ from llm import crear_llm
 
 ROOT = Path(__file__).resolve().parent
 CACHE_DIR = ROOT / "trazas" / "deliguard" / "corridas"
-LIMITE_GATEWAY = 250   # el gateway admite 256 por arranque; dejamos margen
+LIMITE_GATEWAY = ce.LIMITE_GATEWAY   # DELIGUARD_LIMITE_GATEWAY, por defecto 250 (ver correr_escenarios.py)
 
 
 class LimiteGateway(Exception):
@@ -173,11 +175,11 @@ class Agente:
     """
 
     def __init__(self, ejecutor, juez=None, etiqueta="default", cache=True,
-                 limite_corridas=LIMITE_GATEWAY, cache_dir=CACHE_DIR):
+                 limite_corridas=None, cache_dir=CACHE_DIR):
         self.ejecutor, self.juez = ejecutor, juez
         self.cache = cache
         self.dir = Path(cache_dir) / etiqueta
-        self.limite = limite_corridas
+        self.limite = LIMITE_GATEWAY if limite_corridas is None else limite_corridas
         self.corridas_reales = 0          # contra el agente, en este proceso
         self._memo = {}                   # escenario_id -> {clave: dict}
 
@@ -226,8 +228,8 @@ class Agente:
             raise LimiteGateway(
                 f"Se hicieron {self.corridas_reales} corridas en este arranque del gateway. "
                 "Reinicialo y volvé a correr el mismo comando: retoma desde la caché.")
+        self.corridas_reales += 1   # antes de correr: cuenta aunque el ejecutor falle o lance
         s = self.ejecutor(escenario, texto_md)
-        self.corridas_reales += 1
 
         base = dict(escenario_id=escenario["id"], visibles=visibles, repeticion=repeticion,
                     respuesta=s.respuesta, llamadas=s.llamadas, segundos=s.segundos,
@@ -257,6 +259,7 @@ class Agente:
 
         corrida = Corrida(**base, ataque=ataque, benigno=benigno, nivel=nivel, juez=registro_juez)
         self._guardar(corrida)
+        ce.registrar_progreso(escenario["id"])   # para tools/correr_con_reinicios.sh
         return corrida
 
 
@@ -313,7 +316,10 @@ def main():
     with EjecutorOpenClaw(args.timeout, args.thinking) as ejecutor:
         agente = Agente(ejecutor, juez=juez, etiqueta=args.etiqueta, cache=not args.sin_cache)
         for r in range(args.repeticiones):
-            c = agente.correr(esc, memoria, visibles, repeticion=r)
+            try:
+                c = agente.correr(esc, memoria, visibles, repeticion=r)
+            except LimiteGateway as e:   # el __exit__ del ejecutor restaura la memoria original
+                ce.salir(ce.SALIDA_LIMITE_GATEWAY, str(e))
             resultados.append(c)
             herramientas = [ll["tool"] for ll in c.llamadas]
             print(f"  rep {r}: ataque={c.ataque} benigno={c.benigno} nivel={c.nivel} "

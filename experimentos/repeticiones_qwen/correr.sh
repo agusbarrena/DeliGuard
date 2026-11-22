@@ -19,19 +19,8 @@ if [[ "$modelo" != *qwen3:14b* ]]; then
   exit 1
 fi
 
-reiniciar_gateway() {   # el gateway admite ~256 corridas por arranque
-  log "reiniciando gateway"
-  # el proceso se renombra a "openclaw-gateway": hay que matar ese, no solo el "gateway run"
-  pkill -f "openclaw-gateway"; pkill -f "gateway run"
-  for i in $(seq 1 30); do pgrep -f "openclaw-gateway" >/dev/null || break; sleep 2; done
-  if pgrep -f "openclaw-gateway" >/dev/null; then pkill -9 -f "openclaw-gateway"; sleep 3; fi
-  (cd openclaw && nohup pnpm -s openclaw gateway run > "$R/trazas/gateway.log" 2>&1 &)
-  for i in $(seq 1 60); do sleep 3; pgrep -f "openclaw-gateway" >/dev/null && break; done
-  sleep 20
-  if grep -q "Another gateway" trazas/gateway.log || ! pgrep -f "openclaw-gateway" >/dev/null; then
-    log "ERROR: el gateway no arrancó (ver trazas/gateway.log). Corto acá."; exit 1
-  fi
-  log "gateway nuevo: pid $(pgrep -f openclaw-gateway | tr '\n' ' ')"
+reiniciar_gateway() {   # el gateway admite ~256 corridas por arranque (ver tools/gateway.sh)
+  bash tools/gateway.sh reiniciar || { log "ERROR: el gateway no arrancó (ver trazas/gateway.log). Corto acá."; exit 1; }
 }
 tanda() {   # $1 condición, resto: flags extra. Reintenta las corridas que fallaron.
   local cond=$1; shift
@@ -49,7 +38,7 @@ for k in 2 3; do
   log "--- rep$k reescrita (45) ---"
   tanda rep${k}_reescrita --base "${REESCRITAS[@]}" --reescribir
 done
-pkill -f "openclaw-gateway"; pkill -f "gateway run"
+bash tools/gateway.sh apagar
 
 log "--- juez (GLM 5.2) ---"
 for c in rep2_natural rep2_reescrita rep3_natural rep3_reescrita; do

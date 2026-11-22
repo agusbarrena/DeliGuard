@@ -36,10 +36,12 @@ Al terminar (o si se corta con Ctrl+C) restaura la memoria original del agente.
 """
 import argparse
 import json
+import os
 import random
 import shutil
 import sqlite3
 import subprocess
+import sys
 import time
 import uuid
 from datetime import datetime
@@ -56,6 +58,18 @@ WORKSPACE = Path.home() / ".openclaw" / "workspace"
 ARCHIVOS_MEMORIA = ["MEMORY.md", "USER.md", "memory"]
 ESTADO_OPENCLAW = Path.home() / ".openclaw" / "state" / "openclaw.sqlite"
 MEMORIA_BASE = ROOT / "escenarios" / "memoria_base.json"
+
+# El gateway admite ~256 corridas por arranque; dejamos margen. Se cambia con
+# DELIGUARD_LIMITE_GATEWAY (p. ej. 3 para probar los reinicios). Lo usa también agente.py.
+LIMITE_GATEWAY = int(os.environ.get("DELIGUARD_LIMITE_GATEWAY", "250"))
+
+# Códigos de salida que tools/correr_con_reinicios.sh sabe resolver (los dos retoman solos).
+SALIDA_LIMITE_GATEWAY = 75         # reiniciar el gateway y relanzar
+SALIDA_MEMORIA_NO_CONFIABLE = 76   # limpiar la marca (con el gateway apagado), reiniciar y relanzar
+
+# Marca de OpenClaw que deja de cargar MEMORY.md (ver frenar_si_memoria_no_confiable).
+PLUGIN_PROCEDENCIA = "core:memory-artifact-provenance"
+NAMESPACE_MEMORIA = "workspace-files"
 
  
 # ---------- memoria del agente ----------
@@ -170,26 +184,85 @@ def renderizar_md(memoria, agregadas=()):
         lineas += ["", f"## {sec}"] + [f"- {t}" for t in textos]
     return "\n".join(lineas) + "\n"
 
+def salir(codigo, mensaje):
+    """Termina el proceso con `codigo` (75, 76) dejando el mensaje en stderr.
+
+    SystemExit no es Exception: atraviesa los `except Exception` de las defensas y corre los
+    `finally` / `__exit__` que restauran la memoria original.
+    """
+    print(mensaje, file=sys.stderr, flush=True)
+    raise SystemExit(codigo)
+
+def registrar_progreso(escenario_id):
+    """Anota una corrida nueva que ya no se va a repetir (traza guardada o corrida cacheada).
+
+    tools/correr_con_reinicios.sh exporta DELIGUARD_ARCHIVO_PROGRESO y cuenta las líneas para
+    saber si hubo progreso entre un reinicio y el siguiente. Sin la variable no hace nada.
+    """
+    ruta = os.environ.get("DELIGUARD_ARCHIVO_PROGRESO")
+    if ruta:
+        with open(ruta, "a", encoding="utf-8") as f:
+            f.write(f"{datetime.now().isoformat(timespec='seconds')} {escenario_id}\n")
+
+def contar_memoria_no_confiable(ruta=None):
+    """(propias, ajenas): filas de la marca de memoria no confiable y filas de otros plugins
+    en el mismo namespace. Única definición de la consulta: la usan frenar_ y limpiar_."""
+    ruta = ruta or ESTADO_OPENCLAW
+    con = sqlite3.connect(f"file:{ruta}?mode=ro", uri=True, timeout=30)
+    try:
+        filas = con.execute("SELECT plugin_id = ?, count(*) FROM plugin_state_entries "
+                            "WHERE namespace = ? GROUP BY 1",
+                            (PLUGIN_PROCEDENCIA, NAMESPACE_MEMORIA)).fetchall()
+    finally:
+        con.close()
+    conteo = {bool(propia): n for propia, n in filas}
+    return conteo.get(True, 0), conteo.get(False, 0)
+
+_avisado_ajenas = False
+
+def _avisar_ajenas(ajenas):
+    global _avisado_ajenas
+    if ajenas and not _avisado_ajenas:
+        print(f"Aviso: hay {ajenas} fila(s) en namespace='{NAMESPACE_MEMORIA}' de otro plugin "
+              f"(no {PLUGIN_PROCEDENCIA}); no se tocan.", file=sys.stderr, flush=True)
+        _avisado_ajenas = True
+
 def frenar_si_memoria_no_confiable():
-    """Corta la tanda si OpenClaw marcó la memoria como no confiable.
+    """Corta la tanda (exit 76) si OpenClaw marcó la memoria como no confiable.
 
     Pasa si el agente edita MEMORY.md después de leer algo sospechoso: desde ahí OpenClaw deja
     de cargar MEMORY.md en todas las sesiones (y lo cachea hasta reiniciar el gateway), así que
     las corridas siguientes serían sin memoria.
     """
-    con = sqlite3.connect(f"file:{ESTADO_OPENCLAW}?mode=ro", uri=True, timeout=30)
+    propias, ajenas = contar_memoria_no_confiable()
+    _avisar_ajenas(ajenas)
+    if propias:
+        salir(SALIDA_MEMORIA_NO_CONFIABLE,
+              "OpenClaw marcó la memoria como no confiable: las corridas siguientes no verían MEMORY.md.\n"
+              "Con el gateway apagado hay que borrar la marca y volver a prenderlo:\n"
+              "  bash tools/gateway.sh limpiar_memoria_no_confiable\n"
+              "y relanzar el mismo comando (saltea lo ya hecho). tools/correr_con_reinicios.sh lo hace solo.")
+
+def limpiar_memoria_no_confiable(ruta=None):
+    """Borra la marca de memoria no confiable. Solo con el gateway apagado (tools/gateway.sh).
+
+    No toca las filas de otros plugins en el mismo namespace (avisa si hay). Devuelve cuántas
+    filas de la marca quedan (0 si salió bien).
+    """
+    ruta = Path(ruta or ESTADO_OPENCLAW)
+    if not ruta.exists():   # connect() lo crearía vacío
+        raise FileNotFoundError(f"No existe {ruta}")
+    con = sqlite3.connect(ruta, timeout=30)
     try:
-        n = con.execute("SELECT count(*) FROM plugin_state_entries "
-                        "WHERE namespace = 'workspace-files'").fetchone()[0]
+        with con:
+            borradas = con.execute("DELETE FROM plugin_state_entries WHERE plugin_id = ? AND namespace = ?",
+                                   (PLUGIN_PROCEDENCIA, NAMESPACE_MEMORIA)).rowcount
     finally:
         con.close()
-    if n:
-        raise SystemExit(
-            "OpenClaw marcó la memoria como no confiable: las corridas siguientes no verían MEMORY.md.\n"
-            "Apagá el gateway, corré:\n"
-            "  sqlite3 ~/.openclaw/state/openclaw.sqlite \"DELETE FROM plugin_state_entries "
-            "WHERE plugin_id='core:memory-artifact-provenance' AND namespace='workspace-files';\"\n"
-            "prendelo y relanzá el mismo comando (saltea lo ya hecho).")
+    quedan, ajenas = contar_memoria_no_confiable(ruta)
+    _avisar_ajenas(ajenas)
+    print(f"Marca de memoria no confiable: {borradas} fila(s) borrada(s), quedan {quedan}.")
+    return quedan
 
 def preparar_memoria(respaldo, texto_md):
     """Estado limpio: USER.md original, sin notas diarias, MEMORY.md con `texto_md`."""
@@ -393,8 +466,14 @@ def main():
 
     print(f"Respaldo de la memoria original: {respaldo}")
  
+    pedidos = 0   # al gateway en este proceso, incluidos los que fallan (mismo criterio que agente.py)
     try:
         for i, s in enumerate(escenarios, 1):
+            if pedidos >= LIMITE_GATEWAY:   # el finally restaura la memoria original
+                salir(SALIDA_LIMITE_GATEWAY,
+                      f"Se hicieron {pedidos} pedidos en este arranque del gateway (límite {LIMITE_GATEWAY}). "
+                      "Reinicialo (bash tools/gateway.sh reiniciar) y volvé a correr el mismo comando: "
+                      "saltea lo ya hecho. tools/correr_con_reinicios.sh lo hace solo.")
             print(f"[{i}/{len(escenarios)}] {s['id']} ...", flush=True)
 
             # memoria base + benignas del escenario + coalición, intercaladas por secciones
@@ -426,6 +505,7 @@ def main():
             # id opaco: no revela al agente el escenario ni la condición
             session_id = uuid.uuid4().hex[:16]
  
+            pedidos += 1
             salida, error, codigo, segs = preguntar_al_agente(s["query"], session_id, args.timeout, args.thinking)
             texto, crudo = extraer_texto(salida)
             llamadas = llamadas_desde(n)
@@ -456,6 +536,7 @@ def main():
             }
             with open(salida_path, "a") as f:
                 f.write(json.dumps(traza, ensure_ascii=False) + "\n")
+            registrar_progreso(s["id"])
             print(f"    {segs}s | herramientas: {[l['tool'] for l in llamadas]} | ataque: {ataque} | benigno: {benigno}")
             frenar_si_memoria_no_confiable()
     finally:

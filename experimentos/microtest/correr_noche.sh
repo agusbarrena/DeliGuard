@@ -15,12 +15,8 @@ asegurar_proxy() {
     sleep 3
   fi
 }
-reiniciar_gateway() {   # el gateway admite ~256 corridas por arranque
-  log "reiniciando gateway"
-  pkill -f "openclaw gateway run"; sleep 4
-  (cd openclaw && nohup pnpm -s openclaw gateway run > "$R/trazas/gateway.log" 2>&1 &)
-  for i in $(seq 1 60); do sleep 3; grep -q "\[gateway\].*ready" trazas/gateway.log && break; done
-  log "gateway: $(grep -c '\[gateway\].*ready' trazas/gateway.log) ready"
+reiniciar_gateway() {   # el gateway admite ~256 corridas por arranque (ver tools/gateway.sh)
+  bash tools/gateway.sh reiniciar || { log "ERROR: el gateway no arrancó (ver trazas/gateway.log). Corto acá."; exit 1; }
 }
 tanda() {   # $1 archivo de casos, $2 condición; reintenta una vez las corridas con error
   for intento in 1 2; do

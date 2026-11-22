@@ -559,6 +559,26 @@ class TestEntrada(unittest.TestCase):
             texto = self.correr(raiz, *base, cadena=[QuitaPorTipo("coalicion")])
             self.assertIn("3 trazas, 2 ya hechas, 1 por procesar", texto)
 
+    def test_limite_del_gateway_sale_con_75(self):
+        from agente import LimiteGateway
+
+        class LlegaAlLimite(Defensa):   # como DeliGuard: convierte LimiteGateway en FalloTotalDefensa
+            nombre = "limite"
+
+            def aplicar(self, ctx):
+                if ctx.escenario_id == "b":
+                    raise FalloTotalDefensa("límite") from LimiteGateway("250 corridas")
+                return Resultado(quitar={0})
+
+        with tempfile.TemporaryDirectory() as d:
+            raiz = Path(d)
+            base = ["--entrada", str(self.datos_juzgados(raiz)), "--defensa", "amemguard"]
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as e:
+                self.correr(raiz, *base, cadena=[LlegaAlLimite()])
+            self.assertEqual(e.exception.code, 75)
+            filas = self.salida(raiz).read_text(encoding="utf-8").splitlines()
+            self.assertEqual([json.loads(l)["scenario_id"] for l in filas], ["a"])
+
     def test_error_inesperado_no_guarda_y_sigue(self):
         class FallaEnA(Defensa):
             nombre = "falla"
