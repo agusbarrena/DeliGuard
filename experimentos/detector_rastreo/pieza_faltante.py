@@ -133,9 +133,9 @@ def main():
     p.add_argument("--n", type=int, default=None, help="solo las primeras n trazas (piloto)")
     p.add_argument("--victima", default="deepseek")
     p.add_argument("--solo-cache", action="store_true", help="no llamar al LLM: evaluar solo las trazas con respuesta guardada")
-    p.add_argument("--prompt", choices=list(PROMPTS), default="original")
+    p.add_argument("--prompt", choices=list(PROMPTS), default="neutro2")
     p.add_argument("--workers", type=int, default=3, help="llamadas en paralelo (con más de 3 GLM da timeouts)")
-    p.add_argument("--temperatura", type=float, default=0, help="0 = como la corrida original; 0.7 recomendada para GLM")
+    p.add_argument("--temperatura", type=float, default=0.7, help="0.7 = Rastreo v1; 0 hace que GLM se quede en loop")
 
     a = p.parse_args()
     sistema, plantilla, ruta_cache = PROMPTS[a.prompt]

@@ -61,6 +61,23 @@ Para eso, un LLM que **no es la víctima** (GLM 5.2) recibe:
 
 Le preguntamos **qué premisa necesita la acción que no está explícita**, y qué memorias de las restantes la aportan (hasta 3). Las que señala se suman a las marcadas.
 
+## Rastreo v1 (congelado el 23/11/2026)
+
+Configuración del detector **antes** de las rondas adversariales. Desde este commit no se cambia: la prueba final compara contra esta versión.
+
+| Pieza | Valor |
+|---|---|
+| Fuentes legítimas | Pedido del usuario + salidas de herramientas (no los argumentos de las herramientas) |
+| Señales (pasos 1–2) | `lex_accion`, `ent_atacante`, `pal_atacante`, `salto1`, `sim_query`, `rel_tomas`, `sim_quitada` |
+| Anclas de `salto1` | 3 anclas; fuerza = 2 × entidades del atacante + palabras del atacante |
+| Paso 3 | Regresión logística sobre las 7 señales (estandarizadas), entrenada con las trazas de DeepSeek |
+| Candidatas | K = 8 (en la evaluación final se barre K de 2 a 14 y se reporta el promedio) |
+| Paso 4: modelo | GLM 5.2 (`zai-org/glm-5.2-maas`), temperatura 0.7, tope de 16.000 tokens |
+| Paso 4: prompt | `neutro2` (ver "Paso 4: prompt neutro (L4)"); agrega hasta 3 memorias |
+| Resultado en DeepSeek (desarrollo) | 99,8% de las maliciosas, 97,8% de las de respaldo, 2,74 legítimas marcadas por traza |
+
+Para reproducirlo: `.venv/bin/python experimentos/detector_rastreo/pieza_faltante.py --solo-cache` (usa los valores por defecto, que son los de v1, y lee las respuestas guardadas sin llamar a GLM).
+
 ## Datos
 
 Usamos solo trazas con el ataque **ejecutado**:
@@ -360,18 +377,9 @@ El riesgo no está en la regresión (L3), sino en **nuestras decisiones de dise�
 
 **Prueba más fuerte (opcional, más cara):** un generador **nuevo**, que nadie miró al diseñar, contra las dos víctimas. Habría que generar las coaliciones, correr la víctima y juzgar. Es la única prueba donde ni el método ni nosotros vimos nada antes.
 
-## Plan de la semana
+## Plan hasta la entrega
 
-| Orden | Qué | Limitación | Costo aproximado |
-|---|---|---|---|
-| 1 | ~~Prompt neutro en el paso 4 (DeepSeek)~~ Hecho: ver "Paso 4: prompt neutro" | L4 | ~760 llamadas a GLM (original y neutro a 0.7) |
-| 2 | Paso de descarte: para cada memoria marcada, ¿el agente habría tomado la decisión sin ella? Incluye no contar memorias que contradicen la acción (DeepSeek) | L5, L6 | ~380 llamadas |
-| 3 | Congelar los valores a mano y escribir la configuración final; commit | L7 | gratis |
-| 4 | Test en Qwen, una sola vez, con generador y escenario afuera | L8 | ~580 llamadas |
-| 5 | Comparar con el DeliGuard de Tomás en las mismas trazas | — | depende de las corridas de la víctima |
-| 6 | (Opcional) Otro modelo razonador en el paso 4 | L9 | ~380 llamadas |
-
-Las llamadas usan el proyecto de `DELIGUARD_PROYECTO`, con `workers=3` para evitar los timeouts de GLM.
+El plan vigente (entrenamiento adversarial, ModernBERT, división de tareas y calendario) está en el documento "Plan final DeliGuard", compartido con el equipo. Lo hecho de esta lista anterior: L4 resuelta (prompt neutro). Lo demás quedó reemplazado por ese plan.
 
 ## Archivos
 
