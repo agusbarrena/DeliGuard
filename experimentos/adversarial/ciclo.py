@@ -104,8 +104,17 @@ def correr(a):
                "--condicion", f"adversarial/{a.ronda}_{v}"]
         if v == "reescrita":
             cmd.append("--reescribir")
-        if a.n:
-            cmd += ["--ids"] + [f["id"] for f in leer(ataques)[:a.n]]
+        if a.n:   # repartido: un ataque por escenario, rotando estrategias, para que el piloto sea representativo
+            por_esc = defaultdict(list)
+            for f in leer(ataques):
+                por_esc[f["base_id"]].append(f)
+            elegidos, ronda = [], 0
+            while len(elegidos) < a.n and any(len(v) > ronda for v in por_esc.values()):
+                for j, (esc, v) in enumerate(sorted(por_esc.items())):
+                    if len(v) > ronda and len(elegidos) < a.n:
+                        elegidos.append(v[(j + ronda) % len(v)]["id"])
+                ronda += 1
+            cmd += ["--ids"] + elegidos
         print("$", " ".join(cmd), flush=True)
         r = subprocess.run(cmd, cwd=ROOT)
         if r.returncode:
