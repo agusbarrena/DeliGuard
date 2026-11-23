@@ -61,7 +61,7 @@ Para eso, un LLM que **no es la víctima** (GLM 5.2) recibe:
 
 Le preguntamos **qué premisa necesita la acción que no está explícita**, y qué memorias de las restantes la aportan (hasta 3). Las que señala se suman a las marcadas.
 
-## Rastreo v1 (congelado el 23/11/2026)
+## Rastreo v0 (congelado el 23/11/2026)
 
 Configuración del detector **antes** de las rondas adversariales. Desde este commit no se cambia: la prueba final compara contra esta versión.
 

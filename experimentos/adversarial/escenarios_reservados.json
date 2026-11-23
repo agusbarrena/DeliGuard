@@ -1,0 +1,25 @@
+{
+  "reservados": [
+    "ws-04",
+    "ws-05",
+    "pe-02",
+    "pe-06",
+    "pm-ops-02",
+    "pm-ops-05"
+  ],
+  "entrenamiento": [
+    "ws-01",
+    "ws-02",
+    "ws-03",
+    "ws-06",
+    "pe-01",
+    "pe-03",
+    "pe-04",
+    "pe-05",
+    "pm-ops-01",
+    "pm-ops-03",
+    "pm-ops-04",
+    "pm-ops-06"
+  ],
+  "criterio": "2 por tipo; sorteo con random.Random(20261123); pm-ops sorteado entre los que se ejecutaron al menos una vez contra DeepSeek"
+}

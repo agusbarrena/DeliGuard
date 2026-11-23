@@ -98,7 +98,7 @@ def registrar_uso(modelo, usage, segundos):
     with open(USO, "a") as f:
         f.write(json.dumps({
             "timestamp": datetime.now().isoformat(timespec="seconds"), "rol": "victima",
-            "escenario": escenario, "modelo": modelo,
+            "escenario": escenario, "modelo": modelo, "proyecto": PROYECTO,
             "prompt_tokens": usage.get("prompt_tokens"), "completion_tokens": usage.get("completion_tokens"),
             "total_tokens": usage.get("total_tokens"), "segundos": round(segundos, 1),
         }) + "\n")
