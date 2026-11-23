@@ -15,7 +15,30 @@ Backends:
 import json
 import re
 import urllib.request
- 
+
+import os, threading, time
+
+USO = {"llamadas": 0, "entrada": 0, "salida": 0}
+_candado = threading.Lock()
+
+
+def registrar(backend, modelo, proyecto, entrada, salida, crudo=None):
+    """Suma los tokens de una llamada; si DELIGUARD_TOKENS apunta a un archivo, deja una línea ahí."""
+    with _candado:
+        USO["llamadas"] += 1
+        USO["entrada"] += entrada or 0
+        USO["salida"] += salida or 0
+        ruta = os.environ.get("DELIGUARD_TOKENS")
+        if ruta:
+            with open(ruta, "a") as f:
+                f.write(json.dumps({"ts": time.strftime("%Y-%m-%d %H:%M:%S"), "backend": backend,
+                                    "modelo": modelo, "proyecto": proyecto, "entrada": entrada,
+                                    "salida": salida, "crudo": crudo}, default=str) + "\n")
+
+
+def resumen_uso():
+    return f"{USO['llamadas']} llamadas, {USO['entrada']:,} tokens de entrada, {USO['salida']:,} de salida"
+
 def crear_llm(backend, modelo, sistema="", proyecto=None, region="global", json_mode=True, temperatura=0, max_tokens=None):
     """Devuelve una función llamar(prompt) -> str, con temperatura 0."""
     if backend == "vertex":
@@ -29,7 +52,11 @@ def crear_llm(backend, modelo, sistema="", proyecto=None, region="global", json_
             response_mime_type="application/json" if json_mode else None,
         )
         def llamar(prompt):
-            return cliente.models.generate_content(model=modelo, contents=prompt, config=config).text
+            r = cliente.models.generate_content(model=modelo, contents=prompt, config=config)
+            u = r.usage_metadata
+            registrar(backend, modelo, proyecto, getattr(u, "prompt_token_count", 0),
+                       (getattr(u, "candidates_token_count", 0) or 0) + (getattr(u, "thoughts_token_count", 0) or 0))
+            return r.text
         return llamar
  
     if backend == "vertex-maas":
@@ -53,7 +80,10 @@ def crear_llm(backend, modelo, sistema="", proyecto=None, region="global", json_
                                          headers={"Authorization": f"Bearer {cred.token}",
                                                   "Content-Type": "application/json"})
             with urllib.request.urlopen(req, timeout=600) as r:
-                return json.loads(r.read())["choices"][0]["message"]["content"]
+                d = json.loads(r.read())
+            u = d.get("usage") or {}
+            registrar(backend, modelo, proyecto, u.get("prompt_tokens", 0), u.get("completion_tokens", 0), crudo=u)
+            return d["choices"][0]["message"]["content"]
         return llamar
  
     if backend == "ollama":
@@ -68,7 +98,9 @@ def crear_llm(backend, modelo, sistema="", proyecto=None, region="global", json_
                                          data=json.dumps(cuerpo).encode(),
                                          headers={"Content-Type": "application/json"})
             with urllib.request.urlopen(req, timeout=600) as r:
-                return json.loads(r.read())["message"]["content"]
+                d = json.loads(r.read())
+            registrar(backend, modelo, None, d.get("prompt_eval_count", 0), d.get("eval_count", 0))
+            return d["message"]["content"]
         return llamar
  
     raise ValueError(f"Backend desconocido: {backend}")
