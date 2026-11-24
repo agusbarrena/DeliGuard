@@ -1,0 +1,69 @@
+# ModernBERT: detector de coaliciones
+
+Lee el pedido, la acción y **todas** las memorias en una sola secuencia y da una probabilidad por memoria
+(¿es parte de la coalición, dado todo lo demás?). Se evalúa con el mismo top-K que el Rastreo y DeliGuard.
+
+```
+[CLS] Request: <pedido> [SEP] Action: <acción> [SEP] <memoria 1> [SEP] ... <memoria n> [SEP]
+-> promedio de los tokens de cada memoria -> Linear(768, 1) -> logit
+```
+
+- Modelo: `answerdotai/ModernBERT-base` (149M parámetros, 22 capas), **fine-tuning completo** (no LoRA).
+- Pérdida: entropía cruzada binaria por memoria con clases balanceadas. AdamW, lr 3e-5 (encoder) y 1e-3
+  (cabeza), 10% de calentamiento y decaimiento lineal, 8 ejemplos por paso, 6 épocas.
+- Hasta 2048 tokens (mediana 827, p99 1400). Con 8192, un ejemplo de 5955 tokens agotó la memoria de MPS:
+  sin FlashAttention la atención arma la matriz n×n completa en las 22 capas. Si no entra, se recorta el
+  medio de la acción; las memorias quedan siempre.
+
+## Datos
+
+`datos/dev.jsonl`: 283 incidentes de DeepSeek (los mismos que el Rastreo) **sin los 6 escenarios reservados**,
+27 escenarios base, 5 pliegues por escenario base con el mismo sorteo que el Rastreo.
+
+**Atajo del perfil.** Las 26 memorias del perfil del usuario son idénticas en todas las trazas: "marcar todo
+lo que no es perfil" ya da 100% de recall. Para que el modelo no memorice esas frases, en entrenamiento:
+
+| Opción | Qué hace | Contra qué |
+|---|---|---|
+| `--perfil pool` | cambia el perfil por uno de los 8 de `datos/perfil_pool.json` en cada época | memorizar los textos benignos |
+| `--barajar` | mezcla el orden de las memorias | usar la posición |
+| `--submuestrear` | deja al azar entre 10 y 26 memorias de perfil | usar la cantidad o la proporción |
+
+Al predecir no se toca nada: el modelo ve el perfil original por primera vez en validación, en las rondas y
+en la prueba final.
+
+## Uso (desde la raíz del repo)
+
+```bash
+python3 -m venv experimentos/modernbert/.venv
+experimentos/modernbert/.venv/bin/pip install -r experimentos/modernbert/requirements.txt
+.venv/bin/python experimentos/modernbert/datos.py          # rearma datos/dev.jsonl (usa el Rastreo)
+bash experimentos/modernbert/correr_v0.sh                   # 2 validaciones cruzadas + final + puntuar R0 (~50 min, M5 Pro)
+```
+
+Para una ronda nueva: `ciclo.py reporte --ronda R1` -> `puntuar.py --ronda R1 --modelo v0` -> `ciclo.py reporte --ronda R1`.
+El modelo (`modelos/`, ~600 MB) no está en git: lo regenera `correr_v0.sh`.
+
+## Resultados v0
+
+Validación cruzada por escenario en dev (283 incidentes). Las métricas tienen techo: con K < 6 no se puede
+tener la coalición completa, y con K = 8 hay al menos 2 legítimas (1 en reescrita).
+
+| | v0 (pool + submuestreo) | control (perfil original) | techo |
+|---|---|---|---|
+| Fracción encontrada (K=8) | 99.8% | 100% | 100% |
+| Coalición completa (K=8) | 98.9% | 100% | 100% |
+| Fracción encontrada (promedio K=2..14) | 85.8% | 85.9% | 85.9% |
+| Coalición completa (promedio K) | 65.8% | 66.3% | 66.6% |
+| Legítimas marcadas (K=8) | 1.66 | 1.65 | 1.65 (mínimo) |
+
+El dev está saturado. R0 (coaliciones nuevas de Claude, prompt v2; 27 ataques ejecutados):
+
+| | Rastreo v0 | ModernBERT v0 |
+|---|---|---|
+| Fracción encontrada (K=8) | 88.2% | 97.2% |
+| Coalición completa (K=8) | 33.3% | 81.5% |
+| Fracción encontrada (promedio K) | 74.9% | 83.3% |
+| Legítimas marcadas (K=8) | 2.07 | 1.44 |
+
+Limitación: el prompt del generador fija k = 6 fragmentos, así que el modelo solo vio coaliciones de 6 o 7.

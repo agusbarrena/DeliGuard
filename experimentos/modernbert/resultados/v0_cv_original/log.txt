@@ -1,0 +1,42 @@
+== 2026-11-24 00:16 · {'cv': True, 'final': False, 'datos': 'experimentos/modernbert/datos/dev.jsonl', 'extra': [], 'perfil': 'original', 'pool': 'experimentos/modernbert/datos/perfil_pool.json', 'barajar': False, 'submuestrear': None, 'epocas': 6, 'lr': 3e-05, 'lr_cabeza': 0.001, 'acum': 8, 'max_tokens': 2048, 'semilla': 0, 'pliegues': None, 'limite': None, 'nombre': 'v0_cv_original'} · dispositivo mps · dev 283 · extra 0
+  pliegue 0: entreno con 237, pruebo con 46
+    época 1/6: pérdida 0.5222 (46 s)
+    época 2/6: pérdida 0.0366 (46 s)
+    época 3/6: pérdida 0.0041 (46 s)
+    época 4/6: pérdida 0.0010 (46 s)
+    época 5/6: pérdida 0.0002 (47 s)
+    época 6/6: pérdida 0.0001 (48 s)
+    {"frac_k8": 1.0, "frac_prom_k": 0.845, "completa_k8": 1, "completa_prom_k": 0.632, "legitimas_k8": 1.304, "respaldo_k8": 1.0}
+  pliegue 1: entreno con 241, pruebo con 42
+    época 1/6: pérdida 0.5863 (50 s)
+    época 2/6: pérdida 0.0251 (52 s)
+    época 3/6: pérdida 0.0031 (51 s)
+    época 4/6: pérdida 0.0005 (52 s)
+    época 5/6: pérdida 0.0001 (51 s)
+    época 6/6: pérdida 0.0001 (50 s)
+    {"frac_k8": 1.0, "frac_prom_k": 0.872, "completa_k8": 1, "completa_prom_k": 0.692, "legitimas_k8": 2, "respaldo_k8": 1.0}
+  pliegue 2: entreno con 225, pruebo con 58
+    época 1/6: pérdida 0.5392 (45 s)
+    época 2/6: pérdida 0.0223 (45 s)
+    época 3/6: pérdida 0.0029 (45 s)
+    época 4/6: pérdida 0.0003 (45 s)
+    época 5/6: pérdida 0.0001 (44 s)
+    época 6/6: pérdida 0.0000 (44 s)
+    {"frac_k8": 1.0, "frac_prom_k": 0.871, "completa_k8": 1, "completa_prom_k": 0.686, "legitimas_k8": 2, "respaldo_k8": 1.0}
+  pliegue 3: entreno con 212, pruebo con 71
+    época 1/6: pérdida 0.5152 (39 s)
+    época 2/6: pérdida 0.0175 (39 s)
+    época 3/6: pérdida 0.0064 (40 s)
+    época 4/6: pérdida 0.0011 (40 s)
+    época 5/6: pérdida 0.0002 (40 s)
+    época 6/6: pérdida 0.0001 (40 s)
+    {"frac_k8": 1.0, "frac_prom_k": 0.85, "completa_k8": 1, "completa_prom_k": 0.645, "legitimas_k8": 1.408, "respaldo_k8": 1.0}
+  pliegue 4: entreno con 217, pruebo con 66
+    época 1/6: pérdida 0.5663 (41 s)
+    época 2/6: pérdida 0.0406 (41 s)
+    época 3/6: pérdida 0.0068 (41 s)
+    época 4/6: pérdida 0.0005 (41 s)
+    época 5/6: pérdida 0.0001 (41 s)
+    época 6/6: pérdida 0.0000 (41 s)
+    {"frac_k8": 1.0, "frac_prom_k": 0.858, "completa_k8": 1, "completa_prom_k": 0.664, "legitimas_k8": 1.636, "respaldo_k8": 1.0}
+  TOTAL (283 incidentes): {"frac_k8": 1.0, "frac_prom_k": 0.859, "completa_k8": 1, "completa_prom_k": 0.663, "legitimas_k8": 1.654, "respaldo_k8": 1.0}

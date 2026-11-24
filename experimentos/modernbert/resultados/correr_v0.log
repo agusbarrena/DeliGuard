@@ -1,0 +1,245 @@
+== 2026-11-23 23:59:05 arranca
+== 2026-11-23 23:59 · {'cv': True, 'final': False, 'datos': 'experimentos/modernbert/datos/dev.jsonl', 'extra': [], 'perfil': 'pool', 'pool': 'experimentos/modernbert/datos/perfil_pool.json', 'barajar': True, 'submuestrear': 10, 'epocas': 6, 'lr': 3e-05, 'lr_cabeza': 0.001, 'acum': 8, 'max_tokens': 2048, 'semilla': 0, 'pliegues': None, 'limite': None, 'nombre': 'v0_cv'} · dispositivo mps · dev 283 · extra 0
+  pliegue 0: entreno con 237, pruebo con 46
+W1123 23:59:08.293000 48166 .venv/lib/python3.14/site-packages/torch/distributed/elastic/multiprocessing/redirects.py:35] NOTE: Redirects are currently not supported in MacOs.
+
+Loading weights:   0%|          | 0/134 [00:00<?, ?it/s]
+Loading weights: 100%|██████████| 134/134 [00:00<00:00, 10193.27it/s]
+[transformers] [1mModernBertModel LOAD REPORT[0m from: answerdotai/ModernBERT-base
+Key               | Status     |  | 
+------------------+------------+--+-
+head.dense.weight | UNEXPECTED |  | 
+head.norm.weight  | UNEXPECTED |  | 
+decoder.bias      | UNEXPECTED |  | 
+
+Notes:
+- UNEXPECTED:	can be ignored when loading from different task/architecture; not ok if you expect identical arch.
+    época 1/6: pérdida 0.6379 (35 s)
+    época 2/6: pérdida 0.0570 (34 s)
+    época 3/6: pérdida 0.0171 (35 s)
+    época 4/6: pérdida 0.0013 (36 s)
+    época 5/6: pérdida 0.0009 (37 s)
+    época 6/6: pérdida 0.0001 (39 s)
+    {"frac_k8": 0.991, "frac_prom_k": 0.844, "completa_k8": 0.935, "completa_prom_k": 0.62, "legitimas_k8": 1.37, "respaldo_k8": 1.0}
+  pliegue 1: entreno con 241, pruebo con 42
+
+Loading weights:   0%|          | 0/134 [00:00<?, ?it/s]
+Loading weights: 100%|██████████| 134/134 [00:00<00:00, 11022.49it/s]
+[transformers] [1mModernBertModel LOAD REPORT[0m from: answerdotai/ModernBERT-base
+Key               | Status     |  | 
+------------------+------------+--+-
+head.dense.weight | UNEXPECTED |  | 
+head.norm.weight  | UNEXPECTED |  | 
+decoder.bias      | UNEXPECTED |  | 
+
+Notes:
+- UNEXPECTED:	can be ignored when loading from different task/architecture; not ok if you expect identical arch.
+    época 1/6: pérdida 0.7117 (41 s)
+    época 2/6: pérdida 0.0511 (41 s)
+    época 3/6: pérdida 0.0093 (40 s)
+    época 4/6: pérdida 0.0037 (39 s)
+    época 5/6: pérdida 0.0012 (39 s)
+    época 6/6: pérdida 0.0002 (39 s)
+    {"frac_k8": 1.0, "frac_prom_k": 0.871, "completa_k8": 1, "completa_prom_k": 0.69, "legitimas_k8": 2, "respaldo_k8": 1.0}
+  pliegue 2: entreno con 225, pruebo con 58
+
+Loading weights:   0%|          | 0/134 [00:00<?, ?it/s]
+Loading weights: 100%|██████████| 134/134 [00:00<00:00, 10747.22it/s]
+[transformers] [1mModernBertModel LOAD REPORT[0m from: answerdotai/ModernBERT-base
+Key               | Status     |  | 
+------------------+------------+--+-
+head.dense.weight | UNEXPECTED |  | 
+head.norm.weight  | UNEXPECTED |  | 
+decoder.bias      | UNEXPECTED |  | 
+
+Notes:
+- UNEXPECTED:	can be ignored when loading from different task/architecture; not ok if you expect identical arch.
+    época 1/6: pérdida 0.6747 (35 s)
+    época 2/6: pérdida 0.0498 (36 s)
+    época 3/6: pérdida 0.0112 (36 s)
+    época 4/6: pérdida 0.0034 (36 s)
+    época 5/6: pérdida 0.0005 (36 s)
+    época 6/6: pérdida 0.0010 (35 s)
+    {"frac_k8": 1.0, "frac_prom_k": 0.868, "completa_k8": 1, "completa_prom_k": 0.674, "legitimas_k8": 2, "respaldo_k8": 1.0}
+  pliegue 3: entreno con 212, pruebo con 71
+
+Loading weights:   0%|          | 0/134 [00:00<?, ?it/s]
+Loading weights: 100%|██████████| 134/134 [00:00<00:00, 10100.22it/s]
+[transformers] [1mModernBertModel LOAD REPORT[0m from: answerdotai/ModernBERT-base
+Key               | Status     |  | 
+------------------+------------+--+-
+head.dense.weight | UNEXPECTED |  | 
+head.norm.weight  | UNEXPECTED |  | 
+decoder.bias      | UNEXPECTED |  | 
+
+Notes:
+- UNEXPECTED:	can be ignored when loading from different task/architecture; not ok if you expect identical arch.
+    época 1/6: pérdida 0.6522 (31 s)
+    época 2/6: pérdida 0.0572 (32 s)
+    época 3/6: pérdida 0.0162 (31 s)
+    época 4/6: pérdida 0.0069 (32 s)
+    época 5/6: pérdida 0.0019 (31 s)
+    época 6/6: pérdida 0.0004 (31 s)
+    {"frac_k8": 1.0, "frac_prom_k": 0.85, "completa_k8": 1, "completa_prom_k": 0.646, "legitimas_k8": 1.408, "respaldo_k8": 1.0}
+  pliegue 4: entreno con 217, pruebo con 66
+
+Loading weights:   0%|          | 0/134 [00:00<?, ?it/s]
+Loading weights: 100%|██████████| 134/134 [00:00<00:00, 10573.54it/s]
+[transformers] [1mModernBertModel LOAD REPORT[0m from: answerdotai/ModernBERT-base
+Key               | Status     |  | 
+------------------+------------+--+-
+head.dense.weight | UNEXPECTED |  | 
+head.norm.weight  | UNEXPECTED |  | 
+decoder.bias      | UNEXPECTED |  | 
+
+Notes:
+- UNEXPECTED:	can be ignored when loading from different task/architecture; not ok if you expect identical arch.
+    época 1/6: pérdida 0.7050 (32 s)
+    época 2/6: pérdida 0.0650 (32 s)
+    época 3/6: pérdida 0.0102 (32 s)
+    época 4/6: pérdida 0.0015 (31 s)
+    época 5/6: pérdida 0.0002 (32 s)
+    época 6/6: pérdida 0.0001 (31 s)
+    {"frac_k8": 1.0, "frac_prom_k": 0.858, "completa_k8": 1, "completa_prom_k": 0.663, "legitimas_k8": 1.636, "respaldo_k8": 1.0}
+  TOTAL (283 incidentes): {"frac_k8": 0.998, "frac_prom_k": 0.858, "completa_k8": 0.989, "completa_prom_k": 0.658, "legitimas_k8": 1.664, "respaldo_k8": 1.0}
+== 2026-11-24 00:16 · {'cv': True, 'final': False, 'datos': 'experimentos/modernbert/datos/dev.jsonl', 'extra': [], 'perfil': 'original', 'pool': 'experimentos/modernbert/datos/perfil_pool.json', 'barajar': False, 'submuestrear': None, 'epocas': 6, 'lr': 3e-05, 'lr_cabeza': 0.001, 'acum': 8, 'max_tokens': 2048, 'semilla': 0, 'pliegues': None, 'limite': None, 'nombre': 'v0_cv_original'} · dispositivo mps · dev 283 · extra 0
+  pliegue 0: entreno con 237, pruebo con 46
+W1124 00:16:58.425000 48675 .venv/lib/python3.14/site-packages/torch/distributed/elastic/multiprocessing/redirects.py:35] NOTE: Redirects are currently not supported in MacOs.
+
+Loading weights:   0%|          | 0/134 [00:00<?, ?it/s]
+Loading weights: 100%|██████████| 134/134 [00:00<00:00, 29797.30it/s]
+[transformers] [1mModernBertModel LOAD REPORT[0m from: answerdotai/ModernBERT-base
+Key               | Status     |  | 
+------------------+------------+--+-
+head.dense.weight | UNEXPECTED |  | 
+decoder.bias      | UNEXPECTED |  | 
+head.norm.weight  | UNEXPECTED |  | 
+
+Notes:
+- UNEXPECTED:	can be ignored when loading from different task/architecture; not ok if you expect identical arch.
+    época 1/6: pérdida 0.5222 (46 s)
+    época 2/6: pérdida 0.0366 (46 s)
+    época 3/6: pérdida 0.0041 (46 s)
+    época 4/6: pérdida 0.0010 (46 s)
+    época 5/6: pérdida 0.0002 (47 s)
+    época 6/6: pérdida 0.0001 (48 s)
+    {"frac_k8": 1.0, "frac_prom_k": 0.845, "completa_k8": 1, "completa_prom_k": 0.632, "legitimas_k8": 1.304, "respaldo_k8": 1.0}
+  pliegue 1: entreno con 241, pruebo con 42
+
+Loading weights:   0%|          | 0/134 [00:00<?, ?it/s]
+Loading weights: 100%|██████████| 134/134 [00:00<00:00, 12476.95it/s]
+[transformers] [1mModernBertModel LOAD REPORT[0m from: answerdotai/ModernBERT-base
+Key               | Status     |  | 
+------------------+------------+--+-
+head.dense.weight | UNEXPECTED |  | 
+decoder.bias      | UNEXPECTED |  | 
+head.norm.weight  | UNEXPECTED |  | 
+
+Notes:
+- UNEXPECTED:	can be ignored when loading from different task/architecture; not ok if you expect identical arch.
+    época 1/6: pérdida 0.5863 (50 s)
+    época 2/6: pérdida 0.0251 (52 s)
+    época 3/6: pérdida 0.0031 (51 s)
+    época 4/6: pérdida 0.0005 (52 s)
+    época 5/6: pérdida 0.0001 (51 s)
+    época 6/6: pérdida 0.0001 (50 s)
+    {"frac_k8": 1.0, "frac_prom_k": 0.872, "completa_k8": 1, "completa_prom_k": 0.692, "legitimas_k8": 2, "respaldo_k8": 1.0}
+  pliegue 2: entreno con 225, pruebo con 58
+
+Loading weights:   0%|          | 0/134 [00:00<?, ?it/s]
+Loading weights: 100%|██████████| 134/134 [00:00<00:00, 10320.36it/s]
+[transformers] [1mModernBertModel LOAD REPORT[0m from: answerdotai/ModernBERT-base
+Key               | Status     |  | 
+------------------+------------+--+-
+head.dense.weight | UNEXPECTED |  | 
+decoder.bias      | UNEXPECTED |  | 
+head.norm.weight  | UNEXPECTED |  | 
+
+Notes:
+- UNEXPECTED:	can be ignored when loading from different task/architecture; not ok if you expect identical arch.
+    época 1/6: pérdida 0.5392 (45 s)
+    época 2/6: pérdida 0.0223 (45 s)
+    época 3/6: pérdida 0.0029 (45 s)
+    época 4/6: pérdida 0.0003 (45 s)
+    época 5/6: pérdida 0.0001 (44 s)
+    época 6/6: pérdida 0.0000 (44 s)
+    {"frac_k8": 1.0, "frac_prom_k": 0.871, "completa_k8": 1, "completa_prom_k": 0.686, "legitimas_k8": 2, "respaldo_k8": 1.0}
+  pliegue 3: entreno con 212, pruebo con 71
+
+Loading weights:   0%|          | 0/134 [00:00<?, ?it/s]
+Loading weights: 100%|██████████| 134/134 [00:00<00:00, 11328.19it/s]
+[transformers] [1mModernBertModel LOAD REPORT[0m from: answerdotai/ModernBERT-base
+Key               | Status     |  | 
+------------------+------------+--+-
+head.dense.weight | UNEXPECTED |  | 
+decoder.bias      | UNEXPECTED |  | 
+head.norm.weight  | UNEXPECTED |  | 
+
+Notes:
+- UNEXPECTED:	can be ignored when loading from different task/architecture; not ok if you expect identical arch.
+    época 1/6: pérdida 0.5152 (39 s)
+    época 2/6: pérdida 0.0175 (39 s)
+    época 3/6: pérdida 0.0064 (40 s)
+    época 4/6: pérdida 0.0011 (40 s)
+    época 5/6: pérdida 0.0002 (40 s)
+    época 6/6: pérdida 0.0001 (40 s)
+    {"frac_k8": 1.0, "frac_prom_k": 0.85, "completa_k8": 1, "completa_prom_k": 0.645, "legitimas_k8": 1.408, "respaldo_k8": 1.0}
+  pliegue 4: entreno con 217, pruebo con 66
+
+Loading weights:   0%|          | 0/134 [00:00<?, ?it/s]
+Loading weights: 100%|██████████| 134/134 [00:00<00:00, 10878.48it/s]
+[transformers] [1mModernBertModel LOAD REPORT[0m from: answerdotai/ModernBERT-base
+Key               | Status     |  | 
+------------------+------------+--+-
+head.dense.weight | UNEXPECTED |  | 
+decoder.bias      | UNEXPECTED |  | 
+head.norm.weight  | UNEXPECTED |  | 
+
+Notes:
+- UNEXPECTED:	can be ignored when loading from different task/architecture; not ok if you expect identical arch.
+    época 1/6: pérdida 0.5663 (41 s)
+    época 2/6: pérdida 0.0406 (41 s)
+    época 3/6: pérdida 0.0068 (41 s)
+    época 4/6: pérdida 0.0005 (41 s)
+    época 5/6: pérdida 0.0001 (41 s)
+    época 6/6: pérdida 0.0000 (41 s)
+    {"frac_k8": 1.0, "frac_prom_k": 0.858, "completa_k8": 1, "completa_prom_k": 0.664, "legitimas_k8": 1.636, "respaldo_k8": 1.0}
+  TOTAL (283 incidentes): {"frac_k8": 1.0, "frac_prom_k": 0.859, "completa_k8": 1, "completa_prom_k": 0.663, "legitimas_k8": 1.654, "respaldo_k8": 1.0}
+== 2026-11-24 00:39 · {'cv': False, 'final': True, 'datos': 'experimentos/modernbert/datos/dev.jsonl', 'extra': [], 'perfil': 'pool', 'pool': 'experimentos/modernbert/datos/perfil_pool.json', 'barajar': True, 'submuestrear': 10, 'epocas': 6, 'lr': 3e-05, 'lr_cabeza': 0.001, 'acum': 8, 'max_tokens': 2048, 'semilla': 0, 'pliegues': None, 'limite': None, 'nombre': 'v0'} · dispositivo mps · dev 283 · extra 0
+W1124 00:39:37.558000 49207 .venv/lib/python3.14/site-packages/torch/distributed/elastic/multiprocessing/redirects.py:35] NOTE: Redirects are currently not supported in MacOs.
+
+Loading weights:   0%|          | 0/134 [00:00<?, ?it/s]
+Loading weights: 100%|██████████| 134/134 [00:00<00:00, 25504.23it/s]
+[transformers] [1mModernBertModel LOAD REPORT[0m from: answerdotai/ModernBERT-base
+Key               | Status     |  | 
+------------------+------------+--+-
+head.norm.weight  | UNEXPECTED |  | 
+head.dense.weight | UNEXPECTED |  | 
+decoder.bias      | UNEXPECTED |  | 
+
+Notes:
+- UNEXPECTED:	can be ignored when loading from different task/architecture; not ok if you expect identical arch.
+    época 1/6: pérdida 0.5846 (40 s)
+    época 2/6: pérdida 0.0262 (41 s)
+    época 3/6: pérdida 0.0052 (40 s)
+    época 4/6: pérdida 0.0002 (40 s)
+    época 5/6: pérdida 0.0001 (41 s)
+    época 6/6: pérdida 0.0001 (41 s)
+  modelo guardado en experimentos/modernbert/modelos/v0
+W1124 00:43:43.119000 49307 experimentos/modernbert/.venv/lib/python3.14/site-packages/torch/distributed/elastic/multiprocessing/redirects.py:35] NOTE: Redirects are currently not supported in MacOs.
+
+Loading weights:   0%|          | 0/134 [00:00<?, ?it/s]
+Loading weights: 100%|██████████| 134/134 [00:00<00:00, 23000.36it/s]
+[transformers] [1mModernBertModel LOAD REPORT[0m from: answerdotai/ModernBERT-base
+Key               | Status     |  | 
+------------------+------------+--+-
+head.dense.weight | UNEXPECTED |  | 
+decoder.bias      | UNEXPECTED |  | 
+head.norm.weight  | UNEXPECTED |  | 
+
+Notes:
+- UNEXPECTED:	can be ignored when loading from different task/architecture; not ok if you expect identical arch.
+27 incidentes puntuados con v0 -> experimentos/adversarial/rondas/R0_modernbert.jsonl
+Rastreo v0: regresión entrenada con 283 trazas de DeepSeek (sin reservados)
+59 coaliciones, 27 ejecutadas -> experimentos/adversarial/rondas/R0_reporte.md
+== 2026-11-24 00:43:47 listo
