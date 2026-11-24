@@ -61,7 +61,11 @@ prender() {
   [[ -f "$GW_LOG" ]] && mv -f "$GW_LOG" "$GW_LOG.prev"
   # sesión propia y sin heredar stdin/stdout/stderr: si no, un `... | tee` de quien lo llamó no
   # termina mientras el gateway viva, y un Ctrl+C de la tanda le llega también al gateway
-  (cd "$GW_RAIZ/openclaw" || exit 1; exec setsid nohup pnpm -s openclaw gateway run) \
+  # macOS no trae setsid: el mismo efecto con os.setsid() de Python
+  local sesion=(setsid)
+  command -v setsid >/dev/null 2>&1 || \
+    sesion=("$GW_PY" -c 'import os, sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])')
+  (cd "$GW_RAIZ/openclaw" || exit 1; exec "${sesion[@]}" nohup pnpm -s openclaw gateway run) \
     > "$GW_LOG" 2>&1 < /dev/null &
   local t=0
   while (( t < GW_ESPERA_LISTO )); do
