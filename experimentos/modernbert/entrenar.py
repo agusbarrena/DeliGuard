@@ -170,6 +170,7 @@ def main():
     p.add_argument("--pliegues", type=int, nargs="*", help="solo estos pliegues (para probar)")
     p.add_argument("--limite", type=int, help="solo n ejemplos de entrenamiento por pliegue (para probar)")
     p.add_argument("--nombre", default="v0")
+    p.add_argument("--destino", help="carpeta del modelo final (por defecto modelos/<nombre>)")
     a = p.parse_args()
 
     torch.manual_seed(a.semilla)
@@ -177,7 +178,7 @@ def main():
     dev = [json.loads(l) for l in open(a.datos)]
     extra = [json.loads(l) for f in a.extra for l in open(f)]
     pool = json.load(open(a.pool)) if a.perfil == "pool" else None
-    sal = AQUI / "resultados" / a.nombre
+    sal = Path(a.destino) if a.destino else AQUI / "resultados" / a.nombre   # con --destino, el log va con el modelo
     sal.mkdir(parents=True, exist_ok=True)
     registro = open(sal / "log.txt", "a")
     def log(s):
@@ -210,7 +211,7 @@ def main():
         json.dump(m, open(sal / "metricas_cv.json", "w"), indent=1)
     else:
         modelo, tok = entrenar(dev + extra, a, pool, disp, log)
-        destino = AQUI / "modelos" / a.nombre
+        destino = Path(a.destino) if a.destino else AQUI / "modelos" / a.nombre
         destino.mkdir(parents=True, exist_ok=True)
         torch.save(modelo.state_dict(), destino / "detector.pt")
         json.dump({"base": BASE, "max_tokens": a.max_tokens, "args": vars(a)}, open(destino / "config.json", "w"), indent=1)

@@ -1,0 +1,8 @@
+== 2026-11-24 09:58 · {'cv': False, 'final': True, 'datos': 'experimentos/modernbert/datos/dev.jsonl', 'extra': [], 'perfil': 'original', 'pool': 'experimentos/modernbert/datos/perfil_pool.json', 'barajar': False, 'submuestrear': None, 'epocas': 6, 'lr': 3e-05, 'lr_cabeza': 0.001, 'acum': 8, 'max_tokens': 2048, 'semilla': 0, 'pliegues': None, 'limite': None, 'nombre': 'v0_original', 'destino': 'experimentos/modernbert/control_perfil'} · dispositivo mps · dev 283 · extra 0
+    época 1/6: pérdida 0.4916 (56 s)
+    época 2/6: pérdida 0.0162 (56 s)
+    época 3/6: pérdida 0.0015 (57 s)
+    época 4/6: pérdida 0.0009 (56 s)
+    época 5/6: pérdida 0.0002 (56 s)
+    época 6/6: pérdida 0.0001 (57 s)
+  modelo guardado en experimentos/modernbert/control_perfil

@@ -67,3 +67,16 @@ El dev está saturado. R0 (coaliciones nuevas de Claude, prompt v2; 27 ataques e
 | Legítimas marcadas (K=8) | 2.07 | 1.44 |
 
 Limitación: el prompt del generador fija k = 6 fragmentos, así que el modelo solo vio coaliciones de 6 o 7.
+
+**Control del perfil en R0** (`control_perfil/`: mismo modelo entrenado con el perfil original, sin barajar ni
+submuestrear). En R0 la víctima usa el perfil original, así que el atajo sigue sirviendo:
+
+| | v0 (pool) | control (perfil original) | trivial: no-perfil primero |
+|---|---|---|---|
+| Fracción encontrada (K=8) | 97.2% | 100% | 95.8% |
+| Coalición completa (K=8) | 81.5% | 100% | 70.4% |
+
+El control es imbatible mientras el perfil de la víctima sea fijo (el atacante no puede escribir esas 26
+frases), por eso las rondas usan v0 (pool). Reproducir: `entrenar.py --final --perfil original --no-barajar
+--destino experimentos/modernbert/control_perfil`, `puntuar.py --ronda R0 --modelo <esa carpeta> --salida
+<esa carpeta>/R0_puntajes.jsonl` y `control_perfil/comparar.py`.

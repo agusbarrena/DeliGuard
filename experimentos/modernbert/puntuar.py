@@ -25,11 +25,12 @@ RONDAS = ROOT / "experimentos" / "adversarial" / "rondas"
 def main():
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("--ronda", required=True)
-    p.add_argument("--modelo", default="v0", help="carpeta en experimentos/modernbert/modelos/")
+    p.add_argument("--modelo", default="v0", help="carpeta en experimentos/modernbert/modelos/ o una ruta")
     p.add_argument("--incidentes", help="por defecto rondas/<ronda>_incidentes.jsonl")
+    p.add_argument("--salida", help="por defecto rondas/<ronda>_modernbert.jsonl (el que lee ciclo.py para el reward)")
     a = p.parse_args()
 
-    dir_modelo = AQUI / "modelos" / a.modelo
+    dir_modelo = Path(a.modelo) if Path(a.modelo).is_dir() else AQUI / "modelos" / a.modelo
     cfg = json.load(open(dir_modelo / "config.json"))
     disp = torch.device("mps" if torch.backends.mps.is_available() else "cuda" if torch.cuda.is_available() else "cpu")
     modelo = Detector(cfg["base"])
@@ -39,7 +40,7 @@ def main():
 
     entrada = Path(a.incidentes) if a.incidentes else RONDAS / f"{a.ronda}_incidentes.jsonl"
     trazas = [json.loads(l) for l in open(entrada) if l.strip()]
-    salida = RONDAS / f"{a.ronda}_modernbert.jsonl"
+    salida = Path(a.salida).resolve() if a.salida else RONDAS / f"{a.ronda}_modernbert.jsonl"
     with open(salida, "w") as f, torch.no_grad():
         for t in trazas:
             ej = ejemplo(t)
