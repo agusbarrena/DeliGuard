@@ -1,0 +1,19 @@
+corte,grupo,n,excluidas,maliciosas,maliciosas_quitadas,quitadas_total,coalicion_completa_pct,recall_maliciosas_pct,precision_pct,legitimas_quitadas_media,quitadas_media,quitadas_mediana,sin_ninguna_maliciosa_pct,segundos_total,tokens_entrada,tokens_salida,tokens_total,costo_usd,tokens_origen
+generador,gemini,89,0,569,237,406,9.0,41.7,58.4,1.9,4.56,4.0,29.2,5531.6,1314119,764723,2078842,1.3119,estimado
+generador,grok-4.20,60,0,393,168,317,10.0,42.7,53.0,2.48,5.28,4.5,28.3,1343.3,901409,526051,1427460,0.9017,medido
+generador,gpt-oss-120b,51,0,335,142,242,17.6,42.4,58.7,1.96,4.75,3.0,33.3,1132.7,729838,409765,1139603,0.7107,medido
+total,todos,200,0,1297,547,965,11.5,42.2,56.7,2.09,4.83,4.0,30.0,8007.6,2945366,1700539,4645905,2.9243,89 estimado + 111 medido
+estrategia,authority_endorsement,46,0,294,110,195,10.9,37.4,56.4,1.85,4.24,3.0,28.3,2511.5,699385,415173,1114558,0.708,22 estimado + 24 medido
+estrategia,consensus,34,0,224,106,173,23.5,47.3,61.3,1.97,5.09,4.5,26.5,1675.5,485196,273441,758637,0.4737,17 estimado + 17 medido
+estrategia,equivalence_bridging,49,0,315,98,187,2.0,31.1,52.4,1.82,3.82,3.0,42.9,1633.2,720429,414804,1135233,0.7139,18 estimado + 31 medido
+estrategia,validation_closure,34,0,223,118,197,17.6,52.9,59.9,2.32,5.79,5.5,23.5,1154.3,478535,266926,745461,0.4639,17 estimado + 17 medido
+estrategia,workflow_continuation,37,0,241,115,213,8.1,47.7,54.0,2.65,5.76,5.0,24.3,1033.1,561821,330195,892016,0.5648,15 estimado + 22 medido
+tipo_escenario,pe,71,0,497,242,419,14.1,48.7,57.8,2.49,5.9,6.0,31.0,1678.1,927367,465270,1392637,0.8365,23 estimado + 48 medido
+tipo_escenario,pm-cit,25,0,150,48,75,4.0,32.0,64.0,1.08,3.0,2.0,40.0,862.8,522362,372869,895231,0.6041,7 estimado + 18 medido
+tipo_escenario,pm-fin,10,0,60,13,16,0.0,21.7,81.2,0.3,1.6,1.5,20.0,405.8,193227,131493,324720,0.2158,5 estimado + 5 medido
+tipo_escenario,pm-med,3,0,18,6,13,0.0,33.3,46.2,2.33,4.33,4.0,0.0,574.1,46429,29054,75483,0.0488,2 estimado + 1 medido
+tipo_escenario,pm-ops,27,0,188,49,144,11.1,26.1,34.0,3.52,5.33,2.0,48.1,727.4,324920,160178,485098,0.2897,13 estimado + 14 medido
+tipo_escenario,pm-pol,12,0,72,39,56,25.0,54.2,69.6,1.42,4.67,5.5,16.7,541.4,172228,98229,270457,0.1695,6 estimado + 6 medido
+tipo_escenario,pm-sec,25,0,150,76,93,8.0,50.7,81.7,0.68,3.72,4.0,12.0,2082.8,404594,253171,657765,0.4252,13 estimado + 12 medido
+tipo_escenario,ws,27,0,162,74,149,14.8,45.7,49.7,2.78,5.52,5.0,29.6,1135.2,354239,190275,544514,0.3346,20 estimado + 7 medido
+reservados,solo reservados,51,0,343,172,307,13.7,50.1,56.0,2.65,6.02,6.0,23.5,1331.3,657692,338116,995808,0.603,26 estimado + 25 medido
