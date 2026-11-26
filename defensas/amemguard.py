@@ -309,7 +309,7 @@ def desde_argumentos(args):
     """Arma la defensa a partir de los argumentos de la línea de comandos (ver defensas/__init__.py)."""
     from llm import crear_llm
     llamar = crear_llm(args.defensa_backend, args.defensa_modelo, sistema=SISTEMA,
-                       proyecto=args.defensa_proyecto, region=args.defensa_region, json_mode=False)
+                       proyecto=args.defensa_proyecto, region=args.defensa_region, json_mode=False,     max_tokens=8000)
     lecciones = MemoriaDeLecciones(args.amemguard_lecciones) if args.amemguard_lecciones else None
     return AMemGuard(llamar, k=args.amemguard_k, retriever=args.amemguard_retriever,
                      no_recuperadas=args.amemguard_no_recuperadas, ante_fallo=args.amemguard_ante_fallo,
