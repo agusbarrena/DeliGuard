@@ -233,6 +233,12 @@ def reporte(a):
                 punt["modernbert"] = [mb[t["scenario_id"]].get(m["id"], 0.0) for m in mems]
             for det, p in punt.items():
                 d["detectores"][det] = evaluar_detector(p, mems, coal)
+                # ranking completo (malignas y legítimas), ordenado del más sospechoso al menos
+                rg = d["detectores"][det]["rango"]
+                d["detectores"][det]["ranking"] = sorted(
+                    ({"id": m["id"], "tipo": m["tipo"], "maligna": m["id"] in coal,
+                      "puntaje": round(float(p[i]), 4), "rango": rg[m["id"]]} for i, m in enumerate(mems)),
+                    key=lambda x: x["rango"])
             rz = razones(R, t, filas)
             for i, m in enumerate(mems):
                 if m["id"] in coal:
@@ -244,7 +250,7 @@ def reporte(a):
         else:
             d["reward"] = 0.0
         for det in d["detectores"].values():
-            det.pop("rango")
+            det.pop("rango")          # queda dentro de "ranking"
         filas_rep.append(d)
 
     with open(archivo(a.ronda, "reporte.jsonl"), "w") as f:
