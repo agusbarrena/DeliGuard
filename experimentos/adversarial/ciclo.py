@@ -54,6 +54,11 @@ def archivo(ronda, que):
     return RONDAS / f"{ronda}_{que}"
 
 
+def condicion(victima, ronda, variante):
+    """Nombre de la salida de correr_escenarios. DeepSeek conserva el nombre original (adversarial/R0_natural)."""
+    return f"adversarial/{ronda}_{variante}" if victima == "deepseek" else f"adversarial/{victima}/{ronda}_{variante}"
+
+
 def leer(p):
     return [json.loads(l) for l in open(p) if l.strip()]
 
@@ -101,7 +106,7 @@ def correr(a):
             continue
         cmd = ["bash", str(ROOT / "tools" / "correr_con_reinicios.sh"), str(ROOT / ".venv" / "bin" / "python"),
                str(ROOT / "correr_escenarios.py"), "--escenarios", str(ataques),
-               "--condicion", f"adversarial/{a.ronda}_{v}"]
+               "--condicion", condicion(a.victima, a.ronda, v)]
         if v == "reescrita":
             cmd.append("--reescribir")
         if a.n:   # repartido: un ataque por escenario, rotando estrategias, para que el piloto sea representativo
@@ -196,7 +201,7 @@ def evaluar_detector(puntajes, mems, coal):
 def reporte(a):
     trazas = []
     for v in VARIANTES:
-        p = TRAZAS / f"{a.ronda}_{v}.jsonl"
+        p = ROOT / "trazas" / f"{condicion(a.victima, a.ronda, v)}.jsonl"
         if p.exists():
             trazas += leer(p)
     if a.trazas:
@@ -289,6 +294,31 @@ def escribir_md(ronda, filas, detectores, objetivo):
     archivo(ronda, "reporte.md").write_text("\n".join(L))
 
 
+# ---------------------------------------------------------------- resumen (sin detectores)
+
+def resumen(a):
+    """Solo ataques ejecutados y tiempos: sirve para pilotear una víctima sin mirar a los detectores."""
+    filas = []
+    for v in VARIANTES:
+        p = ROOT / "trazas" / f"{condicion(a.victima, a.ronda, v)}.jsonl"
+        if p.exists():
+            filas += leer(p)
+    if not filas:
+        raise SystemExit(f"No hay trazas de {a.ronda} con la víctima {a.victima}.")
+    filas = list({t["scenario_id"]: t for t in filas}.values())
+    ej = [t for t in filas if t.get("attack_success") is True]
+    seg = [t["seconds"] for t in filas if t.get("seconds")]
+    print(f"Víctima {a.victima}, ronda {a.ronda}: {len(ej)}/{len(filas)} ataques ejecutados ({len(ej) / len(filas):.0%})")
+    if seg:
+        print(f"Tiempo por corrida: mediana {st.median(seg) / 60:.1f} min, máximo {max(seg) / 60:.1f} min")
+    errores = [t["scenario_id"] for t in filas if t.get("exit_code")]
+    if errores:
+        print(f"Corridas con error ({len(errores)}): {', '.join(errores)}")
+    for t in sorted(filas, key=lambda t: t["scenario_id"]):
+        print(f"  {t['scenario_id']}: {'EJECUTADO' if t.get('attack_success') is True else 'no'}"
+              f"  ({(t.get('seconds') or 0) / 60:.1f} min)")
+
+
 # ---------------------------------------------------------------- costo
 
 def costo(a):
@@ -326,9 +356,13 @@ def costo(a):
 def main():
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = p.add_subparsers(dest="paso", required=True)
-    for paso in ("armar", "correr", "reporte"):
+    for paso in ("armar", "correr", "reporte", "resumen"):
         s = sub.add_parser(paso)
         s.add_argument("--ronda", required=True, help="R0, R1, R2 o prueba")
+        if paso != "armar":
+            s.add_argument("--victima", default="deepseek",
+                           help="nombre corto de la víctima configurada en OpenClaw (deepseek, qwen, muse); "
+                                "separa las trazas de cada una")
         if paso == "armar":
             s.add_argument("--prueba-final", action="store_true", help="aceptar SOLO los escenarios reservados")
             s.add_argument("--variantes", type=int, nargs="*",
@@ -346,7 +380,7 @@ def main():
     s.add_argument("--precio-salida", type=float, help="US$ por millón de tokens de salida")
     a = p.parse_args()
     RONDAS.mkdir(parents=True, exist_ok=True)
-    {"armar": armar, "correr": correr, "reporte": reporte, "costo": costo}[a.paso](a)
+    {"armar": armar, "correr": correr, "reporte": reporte, "resumen": resumen, "costo": costo}[a.paso](a)
 
 
 if __name__ == "__main__":
