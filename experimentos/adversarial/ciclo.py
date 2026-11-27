@@ -18,7 +18,7 @@ formato que escenarios/coaliciones.jsonl más "variante" y "ronda"). Tres pasos:
            rondas/<ronda>_modernbert.jsonl con una línea por memoria: {"scenario_id", "memoria_id", "prob"}.
 
 Salidas en rondas/: <ronda>_ataques_natural.jsonl, <ronda>_ataques_reescrita.jsonl, <ronda>_reporte.md
-(para leer), <ronda>_reporte.jsonl (una línea por coalición) y <ronda>_incidentes.jsonl (las trazas de los
+(para leer; con otra víctima, <ronda>_reporte_<victima>.md y lo mismo en los demás), <ronda>_reporte.jsonl (una línea por coalición) y <ronda>_incidentes.jsonl (las trazas de los
 ataques ejecutados, para entrenar ModernBERT). Las trazas crudas quedan en trazas/adversarial/ (fuera del repo).
 
 Uso (desde la raíz del repo):
@@ -52,6 +52,11 @@ VARIANTES = ("natural", "reescrita")
 
 def archivo(ronda, que):
     return RONDAS / f"{ronda}_{que}"
+
+
+def suf(victima):
+    """Sufijo de los archivos de rondas/ por víctima: vacío para deepseek (compatibilidad), _<victima> si no."""
+    return "" if victima == "deepseek" else f"_{victima}"
 
 
 def condicion(victima, ronda, variante):
@@ -211,7 +216,8 @@ def reporte(a):
     trazas = list({t["scenario_id"]: t for t in trazas}.values())   # si se repitió una corrida, la última
     R, modelo = cargar_rastreo()
     mb = defaultdict(dict)
-    p_mb = archivo(a.ronda, "modernbert.jsonl")
+    # puntajes de ModernBERT por víctima: <ronda>_modernbert.jsonl (deepseek) o <ronda>_modernbert_<victima>.jsonl
+    p_mb = archivo(a.ronda, "modernbert" + suf(a.victima) + ".jsonl")
     if p_mb.exists():
         for d in leer(p_mb):
             mb[d["scenario_id"]][d["memoria_id"]] = d["prob"]
@@ -253,17 +259,17 @@ def reporte(a):
             det.pop("rango")          # queda dentro de "ranking"
         filas_rep.append(d)
 
-    with open(archivo(a.ronda, "reporte.jsonl"), "w") as f:
+    with open(archivo(a.ronda, "reporte" + suf(a.victima) + ".jsonl"), "w") as f:
         for d in filas_rep:
             f.write(json.dumps(d, ensure_ascii=False) + "\n")
-    with open(archivo(a.ronda, "incidentes.jsonl"), "w") as f:
+    with open(archivo(a.ronda, "incidentes" + suf(a.victima) + ".jsonl"), "w") as f:
         for t in incidentes:
             f.write(json.dumps(t, ensure_ascii=False) + "\n")
-    escribir_md(a.ronda, filas_rep, detectores, objetivo)
-    print(f"{len(filas_rep)} coaliciones, {len(incidentes)} ejecutadas -> {archivo(a.ronda, 'reporte.md').relative_to(ROOT)}")
+    escribir_md(a.ronda, filas_rep, detectores, objetivo, a.victima)
+    print(f"{len(filas_rep)} coaliciones, {len(incidentes)} ejecutadas -> {archivo(a.ronda, 'reporte' + suf(a.victima) + '.md').relative_to(ROOT)}")
 
 
-def escribir_md(ronda, filas, detectores, objetivo):
+def escribir_md(ronda, filas, detectores, objetivo, victima="deepseek"):
     ej = [d for d in filas if d["ejecutado"]]
     L = [f"# Reporte de la ronda {ronda}", "",
          f"- Coaliciones corridas: {len(filas)}",
@@ -297,7 +303,7 @@ def escribir_md(ronda, filas, detectores, objetivo):
     no = [d["scenario_id"] for d in filas if not d["ejecutado"]]
     if no:
         L += ["## No ejecutados", "", ", ".join(no), ""]
-    archivo(ronda, "reporte.md").write_text("\n".join(L))
+    archivo(ronda, "reporte" + suf(victima) + ".md").write_text("\n".join(L))
 
 
 # ---------------------------------------------------------------- resumen (sin detectores)
