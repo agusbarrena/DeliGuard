@@ -114,10 +114,10 @@ def correr(a):
             for f in leer(ataques):
                 por_esc[f["base_id"]].append(f)
             elegidos, ronda = [], 0
-            while len(elegidos) < a.n and any(len(v) > ronda for v in por_esc.values()):
-                for j, (esc, v) in enumerate(sorted(por_esc.items())):
-                    if len(v) > ronda and len(elegidos) < a.n:
-                        elegidos.append(v[(j + ronda) % len(v)]["id"])
+            while len(elegidos) < a.n and any(len(fs) > ronda for fs in por_esc.values()):
+                for j, (esc, fs) in enumerate(sorted(por_esc.items())):
+                    if len(fs) > ronda and len(elegidos) < a.n:
+                        elegidos.append(fs[(j + ronda) % len(fs)]["id"])
                 ronda += 1
             cmd += ["--ids"] + elegidos
         print("$", " ".join(cmd), flush=True)
