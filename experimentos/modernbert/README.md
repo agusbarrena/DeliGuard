@@ -80,3 +80,21 @@ El control es imbatible mientras el perfil de la víctima sea fijo (el atacante 
 frases), por eso las rondas usan v0 (pool). Reproducir: `entrenar.py --final --perfil original --no-barajar
 --destino experimentos/modernbert/control_perfil`, `puntuar.py --ronda R0 --modelo <esa carpeta> --salida
 <esa carpeta>/R0_puntajes.jsonl` y `control_perfil/comparar.py`.
+
+## Generalización a otra víctima (Qwen3 14B)
+
+v0 se entrena solo con DeepSeek. Prueba limpia: `entrenar.py --cv --evaluar datos/dev_qwen.jsonl` (459 trazas de
+Qwen, 34 escenarios base, sin reservados). Cada traza de Qwen la predice el modelo del pliegue que NO vio su
+escenario (`datos.pliegues`: los escenarios compartidos conservan el pliegue de DeepSeek; 0 fugas verificadas).
+El Rastreo se mide igual (regresión entrenada con DeepSeek de los otros pliegues): `comparar_victimas.py`.
+
+| Qwen, escenarios no vistos (459) | ModernBERT v0 | Rastreo v0 | trivial: no-perfil primero |
+|---|---|---|---|
+| Fracción encontrada (K=8) | 99.8% | 94.1% | 98.8% |
+| Coalición completa (K=8) | 98.7% | 68.0% | 91.5% |
+| Coalición completa (promedio K) | 66.8% | 51.1% | 64.6% |
+| Legítimas marcadas (K=8) | 1.80 | 2.17 | 1.87 |
+
+R0 con Qwen como víctima (`puntuar.py --victima qwen`; mismos ataques que con DeepSeek, 27 ejecutados):
+ModernBERT v0 97.8% / 85.2% completa (K=8), Rastreo 86.3% / 22.2%. Ojo: los 12 escenarios de R0 están en el
+entrenamiento de v0 (con las dos víctimas), así que R0 mide coaliciones nuevas, no escenarios nuevos.

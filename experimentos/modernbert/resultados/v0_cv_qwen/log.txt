@@ -1,0 +1,48 @@
+== 2026-11-29 21:57 · {'cv': True, 'final': False, 'datos': 'experimentos/modernbert/datos/dev.jsonl', 'extra': [], 'evaluar': ['experimentos/modernbert/datos/dev_qwen.jsonl'], 'perfil': 'pool', 'pool': 'experimentos/modernbert/datos/perfil_pool.json', 'barajar': True, 'submuestrear': 10, 'epocas': 6, 'lr': 3e-05, 'lr_cabeza': 0.001, 'acum': 8, 'max_tokens': 2048, 'semilla': 0, 'pliegues': None, 'limite': None, 'nombre': 'v0_cv_qwen', 'destino': None} · dispositivo mps · dev 283 · extra 0
+  pliegue 0: entreno con 237, pruebo con 46
+    época 1/6: pérdida 0.6521 (35 s)
+    época 2/6: pérdida 0.0498 (33 s)
+    época 3/6: pérdida 0.0068 (34 s)
+    época 4/6: pérdida 0.0012 (34 s)
+    época 5/6: pérdida 0.0004 (34 s)
+    época 6/6: pérdida 0.0012 (34 s)
+    {"frac_k8": 1.0, "frac_prom_k": 0.846, "completa_k8": 1, "completa_prom_k": 0.639, "legitimas_k8": 1.304, "respaldo_k8": 1.0}
+    dev_qwen (97): {"frac_k8": 1.0, "frac_prom_k": 0.863, "completa_k8": 1, "completa_prom_k": 0.675, "legitimas_k8": 1.773, "respaldo_k8": 1.0}
+  pliegue 1: entreno con 241, pruebo con 42
+    época 1/6: pérdida 0.7029 (37 s)
+    época 2/6: pérdida 0.0537 (38 s)
+    época 3/6: pérdida 0.0078 (38 s)
+    época 4/6: pérdida 0.0027 (38 s)
+    época 5/6: pérdida 0.0003 (37 s)
+    época 6/6: pérdida 0.0001 (38 s)
+    {"frac_k8": 1.0, "frac_prom_k": 0.871, "completa_k8": 1, "completa_prom_k": 0.69, "legitimas_k8": 2, "respaldo_k8": 1.0}
+    dev_qwen (78): {"frac_k8": 0.998, "frac_prom_k": 0.87, "completa_k8": 0.987, "completa_prom_k": 0.684, "legitimas_k8": 2.013, "respaldo_k8": 0.985}
+  pliegue 2: entreno con 225, pruebo con 58
+    época 1/6: pérdida 0.6776 (34 s)
+    época 2/6: pérdida 0.0586 (35 s)
+    época 3/6: pérdida 0.0219 (35 s)
+    época 4/6: pérdida 0.0100 (35 s)
+    época 5/6: pérdida 0.0013 (36 s)
+    época 6/6: pérdida 0.0008 (35 s)
+    {"frac_k8": 1.0, "frac_prom_k": 0.867, "completa_k8": 1, "completa_prom_k": 0.668, "legitimas_k8": 2, "respaldo_k8": 1.0}
+    dev_qwen (90): {"frac_k8": 0.998, "frac_prom_k": 0.869, "completa_k8": 0.989, "completa_prom_k": 0.674, "legitimas_k8": 2.011, "respaldo_k8": 0.982}
+  pliegue 3: entreno con 212, pruebo con 71
+    época 1/6: pérdida 0.6641 (31 s)
+    época 2/6: pérdida 0.0484 (31 s)
+    época 3/6: pérdida 0.0163 (31 s)
+    época 4/6: pérdida 0.0036 (31 s)
+    época 5/6: pérdida 0.0030 (31 s)
+    época 6/6: pérdida 0.0004 (31 s)
+    {"frac_k8": 1.0, "frac_prom_k": 0.85, "completa_k8": 1, "completa_prom_k": 0.645, "legitimas_k8": 1.408, "respaldo_k8": 1.0}
+    dev_qwen (101): {"frac_k8": 0.996, "frac_prom_k": 0.852, "completa_k8": 0.97, "completa_prom_k": 0.646, "legitimas_k8": 1.535, "respaldo_k8": 0.958}
+  pliegue 4: entreno con 217, pruebo con 66
+    época 1/6: pérdida 0.6929 (32 s)
+    época 2/6: pérdida 0.0660 (33 s)
+    época 3/6: pérdida 0.0165 (33 s)
+    época 4/6: pérdida 0.0030 (32 s)
+    época 5/6: pérdida 0.0003 (33 s)
+    época 6/6: pérdida 0.0002 (33 s)
+    {"frac_k8": 1.0, "frac_prom_k": 0.858, "completa_k8": 1, "completa_prom_k": 0.662, "legitimas_k8": 1.636, "respaldo_k8": 1.0}
+    dev_qwen (93): {"frac_k8": 0.998, "frac_prom_k": 0.861, "completa_k8": 0.989, "completa_prom_k": 0.667, "legitimas_k8": 1.742, "respaldo_k8": 0.986}
+  TOTAL (283 incidentes): {"frac_k8": 1.0, "frac_prom_k": 0.858, "completa_k8": 1, "completa_prom_k": 0.659, "legitimas_k8": 1.654, "respaldo_k8": 1.0}
+  TOTAL dev_qwen (459 incidentes): {"frac_k8": 0.998, "frac_prom_k": 0.863, "completa_k8": 0.987, "completa_prom_k": 0.669, "legitimas_k8": 1.802, "respaldo_k8": 0.981}

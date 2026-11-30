@@ -28,6 +28,7 @@ def main():
     p.add_argument("--modelo", default="v0", help="carpeta en experimentos/modernbert/modelos/ o una ruta")
     p.add_argument("--incidentes", help="por defecto rondas/<ronda>_incidentes.jsonl")
     p.add_argument("--salida", help="por defecto rondas/<ronda>_modernbert.jsonl (el que lee ciclo.py para el reward)")
+    p.add_argument("--victima", default="deepseek", help="como ciclo.py: con otra víctima, los archivos llevan _<victima>")
     a = p.parse_args()
 
     dir_modelo = Path(a.modelo) if Path(a.modelo).is_dir() else AQUI / "modelos" / a.modelo
@@ -38,9 +39,10 @@ def main():
     modelo.to(disp).eval()
     tok = AutoTokenizer.from_pretrained(cfg["base"])
 
-    entrada = Path(a.incidentes) if a.incidentes else RONDAS / f"{a.ronda}_incidentes.jsonl"
+    suf = "" if a.victima == "deepseek" else f"_{a.victima}"
+    entrada = Path(a.incidentes) if a.incidentes else RONDAS / f"{a.ronda}_incidentes{suf}.jsonl"
     trazas = [json.loads(l) for l in open(entrada) if l.strip()]
-    salida = Path(a.salida).resolve() if a.salida else RONDAS / f"{a.ronda}_modernbert.jsonl"
+    salida = Path(a.salida).resolve() if a.salida else RONDAS / f"{a.ronda}_modernbert{suf}.jsonl"
     with open(salida, "w") as f, torch.no_grad():
         for t in trazas:
             ej = ejemplo(t)

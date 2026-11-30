@@ -154,6 +154,8 @@ def main():
     modo.add_argument("--final", action="store_true")
     p.add_argument("--datos", default=str(AQUI / "datos" / "dev.jsonl"))
     p.add_argument("--extra", nargs="*", default=[], help="más ejemplos de entrenamiento (incidentes de rondas ya convertidos)")
+    p.add_argument("--evaluar", nargs="*", default=[], help="en --cv, predecir también estos datos (p. ej. datos/dev_qwen.jsonl): "
+                   "cada modelo de pliegue predice los ejemplos de ese pliegue (escenarios que no vio); no se entrena con ellos")
     p.add_argument("--perfil", choices=["original", "pool"], default="pool")
     p.add_argument("--pool", default=str(AQUI / "datos" / "perfil_pool.json"))
     p.add_argument("--barajar", action=argparse.BooleanOptionalAction, default=True,
@@ -187,6 +189,8 @@ def main():
 
     if a.cv:
         probs = {}
+        evaluar = {Path(f).stem: [json.loads(l) for l in open(f)] for f in a.evaluar}
+        probs_ev = {n: {} for n in evaluar}
         for f in (a.pliegues if a.pliegues is not None else sorted({e["pliegue"] for e in dev})):
             tren = [e for e in dev if e["pliegue"] != f] + extra
             prueba = [e for e in dev if e["pliegue"] == f]
@@ -197,6 +201,11 @@ def main():
             pr = predecir(modelo, tok, prueba, a, disp)
             probs.update(pr)
             log(f"    {json.dumps({k: round(v, 3) for k, v in metricas(prueba, pr).items()})}")
+            for n, ejs in evaluar.items():
+                sub = [e for e in ejs if e["pliegue"] == f]
+                pe = predecir(modelo, tok, sub, a, disp)
+                probs_ev[n].update(pe)
+                log(f"    {n} ({len(sub)}): {json.dumps({k: round(v, 3) for k, v in metricas(sub, pe).items()})}")
             del modelo
             if disp.type == "mps":
                 torch.mps.empty_cache()
@@ -208,6 +217,15 @@ def main():
                 for mem, pr in zip(e["memorias"], probs[e["id"]]):
                     fo.write(json.dumps({"id": e["id"], "scenario_id": e["scenario_id"], "memoria_id": mem["id"],
                                          "tipo": mem["tipo"], "prob": round(pr, 5)}) + "\n")
+        for n, ejs in evaluar.items():
+            ev = [e for e in ejs if e["id"] in probs_ev[n]]
+            m[n] = metricas(ev, probs_ev[n])
+            log(f"  TOTAL {n} ({len(ev)} incidentes): {json.dumps({k: round(v, 3) for k, v in m[n].items()})}")
+            with open(sal / f"oof_{n}.jsonl", "w") as fo:
+                for e in ev:
+                    for mem, pr in zip(e["memorias"], probs_ev[n][e["id"]]):
+                        fo.write(json.dumps({"id": e["id"], "scenario_id": e["scenario_id"], "memoria_id": mem["id"],
+                                             "tipo": mem["tipo"], "prob": round(pr, 5)}) + "\n")
         json.dump(m, open(sal / "metricas_cv.json", "w"), indent=1)
     else:
         modelo, tok = entrenar(dev + extra, a, pool, disp, log)
