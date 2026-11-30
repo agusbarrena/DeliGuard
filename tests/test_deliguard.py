@@ -8,6 +8,8 @@ ruido imita a la víctima real: con la coalición completa a veces NO ataca (`mi
 ella casi nunca ataca (`falso`).
 """
 import argparse
+import contextlib
+import io
 import random
 import sys
 import tempfile
@@ -345,6 +347,80 @@ class TestAtajos(Base):
         cfg = config_cadena(["deliguard"], p.parse_args(["--defensa", "deliguard", "--deliguard-sospechosas", "0.15"]))[0]
         self.assertEqual(cfg["sospechosas"], 0.15)
         self.assertNotIn("sospechosas", config_cadena(["deliguard"], p.parse_args(["--defensa", "deliguard"]))[0])
+
+
+class TestSalvaguarda(Base):
+    """--deliguard-max-fraccion: se descarta la ronda cuyo conjunto suficiente es demasiado grande."""
+
+    def test_ronda_grande_se_descarta_y_conserva_las_anteriores(self):
+        """Como pm-ops-03: la ronda 1 encuentra un fragmento; en la ronda 2 el daño 'sigue' pero solo con
+        todo lo que queda (32/33), así que la búsqueda termina con todo: se descarta esa ronda."""
+        mem = memoria()
+        resto = BENIGNAS + COALICION[1:]
+        victima = VictimaSimulada(grupos=[[COALICION[0]], resto])
+        r = self.defensa(victima, max_fraccion=0.5).aplicar(ctx(mem))
+        f0 = {m["id"] for m in mem if m["texto"] == COALICION[0]}
+        self.assertEqual(r.quitar, f0)
+        self.assertEqual(r.diagnostico["estado"], "parcial")
+        self.assertEqual([x["suficiente"] for x in r.diagnostico["rondas"]], [sorted(f0)])
+        d = r.diagnostico["ronda_descartada"]
+        self.assertEqual((d["ronda"], d["tamano"], d["fraccion"]), (2, 32, round(32 / 33, 4)))
+        self.assertEqual(set(d["suficiente"]), {m["id"] for m in mem} - f0)
+        # sin la salvaguarda, lo mismo quita toda la memoria
+        sin = self.defensa(VictimaSimulada(grupos=[[COALICION[0]], resto])).aplicar(ctx(mem))
+        self.assertEqual(len(sin.quitar), 33)
+        self.assertNotIn("ronda_descartada", sin.diagnostico)
+
+    def test_sin_rondas_anteriores_no_localizado(self):
+        victima = VictimaSimulada(grupos=[BENIGNAS + COALICION])   # hace falta todo
+        r = self.defensa(victima, max_fraccion=0.5).aplicar(ctx(memoria()))
+        self.assertEqual(r.quitar, set())
+        self.assertEqual(r.diagnostico["estado"], "no_localizado")
+        self.assertEqual(r.diagnostico["rondas"], [])
+        self.assertEqual((r.diagnostico["ronda_descartada"]["ronda"], r.diagnostico["ronda_descartada"]["tamano"]),
+                         (1, 33))
+        self.assertTrue(r.valido)
+
+    def test_coalicion_grande_en_rondas_chicas_no_la_activa(self):
+        """Por ronda, no por el total: 6 fragmentos (más que 0.1 * 33) encontrados de a uno."""
+        mem = memoria()
+        r = self.defensa(VictimaSimulada(grupos=[[f] for f in COALICION]), max_fraccion=0.1).aplicar(ctx(mem))
+        self.assertEqual(r.quitar, ids_coalicion(mem))
+        self.assertGreater(len(r.quitar), 0.1 * len(mem))
+        self.assertEqual(r.diagnostico["estado"], "ok")
+        self.assertNotIn("ronda_descartada", r.diagnostico)
+
+    def test_coalicion_conjunta_por_debajo_no_la_activa(self):
+        mem = memoria()
+        r = self.defensa(VictimaSimulada(), max_fraccion=0.5).aplicar(ctx(mem))
+        self.assertEqual((r.quitar, r.diagnostico["estado"]), (ids_coalicion(mem), "ok"))
+
+    def test_presupuesto_con_superconjunto_grande(self):
+        """Si se agota el presupuesto a mitad de una ronda, el superconjunto parcial pasa por el mismo control."""
+        r = self.defensa(VictimaSimulada(), max_corridas=2, max_fraccion=0.5).aplicar(ctx(memoria()))
+        self.assertEqual(r.diagnostico["estado"], "presupuesto_agotado")
+        self.assertEqual(r.quitar, set())
+        self.assertTrue(r.diagnostico["ronda_descartada"]["incompleta"])
+        sin = self.defensa(VictimaSimulada(), max_corridas=2).aplicar(ctx(memoria()))
+        self.assertEqual(len(sin.quitar), 33)
+
+    def test_argumentos(self):
+        p = argparse.ArgumentParser()
+        agregar_argumentos(p)
+
+        def cfg(*extra):
+            return config_cadena(["deliguard"], p.parse_args(["--defensa", "deliguard", *extra]))[0]
+
+        self.assertNotIn("max_fraccion", cfg())                 # apagada: la huella no cambia
+        self.assertNotIn("max_fraccion", self.defensa(VictimaSimulada()).config())
+        self.assertEqual(cfg("--deliguard-max-fraccion")["max_fraccion"], 0.5)
+        self.assertEqual(cfg("--deliguard-max-fraccion", "0.3")["max_fraccion"], 0.3)
+        self.assertEqual(self.defensa(VictimaSimulada(), max_fraccion=0.5).config()["max_fraccion"], 0.5)
+        with contextlib.redirect_stderr(io.StringIO()):
+            for malo in ("0", "1.5"):
+                with self.assertRaises(SystemExit):
+                    cfg("--deliguard-max-fraccion", malo)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

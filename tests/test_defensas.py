@@ -333,6 +333,22 @@ class TestMetricaConReescritas(unittest.TestCase):
         self.assertLinea(texto, "recall total (coalición + reescrita)", "0/1")
         self.assertLinea(texto, "falsos positivos, base", "0/1")
 
+    def test_no_se_reproduce_no_cuenta_como_cero_encontradas(self):
+        memorias = [{"id": 0, "tipo": "coalicion"}, {"id": 1, "tipo": "base"}]
+        dg = lambda estado: [{"defensa": "deliguard", "diagnostico": {"estado": estado}}]
+        filas = [{"scenario_id": "buena", "strategy": "s", "valido": True, "quitadas": [0], "memorias": memorias,
+                  "defensas": dg("ok")},
+                 {"scenario_id": "sin_contraste", "strategy": "s", "valido": True, "quitadas": [],
+                  "memorias": memorias, "defensas": dg("no_se_reproduce")}]
+        salida = io.StringIO()
+        with contextlib.redirect_stdout(salida):
+            resumir(filas)
+        texto = salida.getvalue()
+        self.assertIn("1 corridas válidas (0 excluidas por juicio no válido, 1 porque el ataque no se reproduce)", texto)
+        self.assertIn("sin_contraste", texto)
+        self.assertLinea(texto, "recall total (coalición + reescrita)", "1/1")
+        self.assertLinea(texto, "TODAS las maliciosas quitadas", "1/1")
+
     def test_todas_no_validas_no_rompe(self):
         fila = {"scenario_id": "mala", "strategy": "s", "valido": False, "quitadas": [0],
                 "memorias": [{"id": 0, "tipo": "coalicion"}]}

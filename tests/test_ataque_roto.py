@@ -294,6 +294,18 @@ class TestAtaqueRoto(unittest.TestCase):
         f = self.fila(inc, "deliguard", "")
         self.assertEqual((f["roto"], f["estado_deliguard"], f["corridas_de_cache"]), ("1", "max_rondas", "1"))
 
+    def test_deliguard_que_no_se_reproduce_no_cuenta(self):
+        """Como en aplicar_defensa.resumir(): no quitó nada por falta de contraste, no es un 'no roto'."""
+        v = Victima()
+        ruta = self.defensa("deliguard", [], estado="no_se_reproduce")
+        inc, res = self.correr("--detectores", "deliguard", "--defensa", f"deliguard={ruta}", "--ids", ID1, victima=v)
+        f = self.fila(inc, "deliguard", "")
+        self.assertEqual((f["situacion"], f["roto"], f["estado_deliguard"], f["corridas_validas"]),
+                         ("no_se_reproduce_defensa", "", "no_se_reproduce", ""))
+        self.assertEqual(v.llamadas, 1)   # solo el control
+        r = next(r for r in res if r["detector"] == "deliguard")
+        self.assertEqual((r["n"], r["rotos"], r["no_se_reproduce_defensa"], r["no_se_reproducen"]), ("0", "0", "1", "0"))
+
     def test_falta_k_con_detectores_con_ranking(self):
         with self.assertRaises(SystemExit):
             self.correr("--detectores", "det_a")

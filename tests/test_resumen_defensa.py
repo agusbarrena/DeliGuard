@@ -127,6 +127,27 @@ class TestResumenDefensa(unittest.TestCase):
         x = res["generador", "x"]
         self.assertEqual((x["maliciosas_quitadas"], x["maliciosas"], x["coalicion_completa_pct"]), ("3", "5", "50.0"))
 
+    def test_no_se_reproduce_se_informa_aparte(self):
+        """Como aplicar_defensa.resumir(): B (DeliGuard no reprodujo el ataque) no es un "0 encontradas"."""
+        global B
+        original = B
+        B = json.loads(json.dumps(original))
+        B["defensas"][0]["diagnostico"]["estado"] = "no_se_reproduce"
+        try:
+            inc, res = self.correr(tokens_ab())
+        finally:
+            B = original
+        self.assertEqual(inc[B["scenario_id"]]["estado"], "no_se_reproduce")   # sigue en el CSV por incidente
+        x = res["generador", "x"]
+        self.assertEqual((x["n"], x["no_se_reproducen"], x["maliciosas"], x["maliciosas_quitadas"]),
+                         ("1", "1", "3", "3"))
+        self.assertEqual((x["coalicion_completa_pct"], x["sin_ninguna_maliciosa_pct"]), ("100.0", "0.0"))
+        t = res["total", "todos"]
+        self.assertEqual((t["n"], t["excluidas"], t["no_se_reproducen"]), ("2", "1", "1"))
+        self.assertEqual(res["tipo_escenario", "pm-ops"]["n"], "0")
+        self.assertEqual(res["tipo_escenario", "pm-ops"]["no_se_reproducen"], "1")
+        self.assertEqual(res["generador", "y"]["no_se_reproducen"], "0")
+
     def test_conteo_no_cierra_solo_por_archivo(self):
         inc, res = self.correr(tokens_ab(extra=True))
         self.assertEqual(inc[A["scenario_id"]]["tokens_origen"], "solo por archivo")

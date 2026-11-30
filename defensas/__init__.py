@@ -6,7 +6,16 @@ Defensas de DeliGuard (A-MemGuard como punto de comparación, DeliGuard, ...).
 Cada defensa se registra en DEFENSAS con una función desde_argumentos(args) -> Defensa, y en
 CONFIGS con una función que devuelve lo mismo que su config(), sin crear el LLM.
 """
+import argparse
+
 from .base import Contexto, Defensa, FalloTotalDefensa, Resultado, aplicar_cadena
+
+
+def _fraccion(texto):
+    valor = float(texto)
+    if not 0 < valor <= 1:
+        raise argparse.ArgumentTypeError("tiene que estar entre 0 (excluido) y 1")
+    return valor
 
 
 def _amemguard(args):
@@ -81,6 +90,10 @@ def agregar_argumentos(parser):
     g.add_argument("--deliguard-sospechosas", type=float, default=None, metavar="UMBRAL",
                    help="marcar en el diagnóstico (sin quitarlas) las memorias que quedan con máx(similitud con "
                         "lo quitado, similitud con la acción) >= UMBRAL (sugerido: 0.15); por defecto apagado")
+    g.add_argument("--deliguard-max-fraccion", type=_fraccion, nargs="?", const=0.5, default=None, metavar="F",
+                   help="salvaguarda: si el conjunto suficiente de UNA ronda tiene más de F * (memorias del "
+                        "incidente), se descarta esa ronda y se cortan las rondas (se conserva lo de las anteriores). "
+                        "Solo el flag: F = 0.5. Sin el flag, apagada. Activarla en la prueba final")
     g.add_argument("--deliguard-escenarios", default="escenarios/escenarios_ataque.jsonl",
                    help="archivo de escenarios de los incidentes (criterios de daño)")
     g.add_argument("--deliguard-etiqueta", default="deepseek-v4.1-flash",

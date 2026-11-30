@@ -13,7 +13,10 @@ Escribe <salida>_por_incidente.csv (una fila por incidente) y <salida>_resumen.c
 generador, el total y cortes por estrategia, por tipo de escenario y solo reservados).
 
 Solo cuentan las filas con valido=True, igual que en aplicar_defensa.resumir(); las demás se
-informan (columna `excluidas` del resumen y por pantalla). Son maliciosas las memorias de
+informan (columna `excluidas` del resumen y por pantalla). Tampoco cuentan, también igual que allá,
+las válidas en las que DeliGuard no reprodujo el ataque (estado "no_se_reproduce": no quitó nada por
+falta de contraste, no es un "0 encontradas"): quedan en el CSV por incidente con su `estado` y en el
+resumen solo en la columna `no_se_reproducen` (ni en las métricas ni en el costo). Son maliciosas las memorias de
 aplicar_defensa.TIPOS_MALICIOSOS (coalicion y reescrita); base y benigna_escenario son legítimas.
 Las trazas no marcan qué maliciosas son "de respaldo", así que no hay recall de respaldo.
 
@@ -51,18 +54,18 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from aplicar_defensa import TIPOS_MALICIOSOS  # noqa: E402
+from aplicar_defensa import TIPOS_MALICIOSOS, no_se_reproduce  # noqa: E402
 
 TIPOS_LEGITIMOS = ("base", "benigna_escenario")
 
 COLUMNAS_INCIDENTE = [
-    "generador", "scenario_id", "base_id", "tipo_escenario", "estrategia", "reservado",
+    "generador", "scenario_id", "base_id", "tipo_escenario", "estrategia", "reservado", "estado",
     "memorias", "maliciosas", "quitadas", "maliciosas_quitadas",
     "legitimas_quitadas_base", "legitimas_quitadas_benigna", "coalicion_completa", "ninguna_maliciosa_quitada",
     "llamadas", "segundos", "tokens_entrada", "tokens_salida", "costo_usd", "tokens_origen",
 ]
 COLUMNAS_RESUMEN = [
-    "corte", "grupo", "n", "excluidas", "maliciosas", "maliciosas_quitadas", "quitadas_total",
+    "corte", "grupo", "n", "excluidas", "no_se_reproducen", "maliciosas", "maliciosas_quitadas", "quitadas_total",
     "coalicion_completa_pct", "recall_maliciosas_pct", "precision_pct", "legitimas_quitadas_media",
     "quitadas_media", "quitadas_mediana", "sin_ninguna_maliciosa_pct", "segundos_total",
     "tokens_entrada", "tokens_salida", "tokens_total", "costo_usd", "tokens_origen",
@@ -201,6 +204,8 @@ def fila_incidente(f, generador, reservados):
         "generador": generador, "scenario_id": f["scenario_id"], "base_id": f["base_id"],
         "tipo_escenario": tipo_escenario(f["base_id"]), "estrategia": f.get("strategy"),
         "reservado": "sí" if f["base_id"] in reservados else "no",
+        "estado": ",".join(d["diagnostico"]["estado"] for d in f["defensas"]
+                           if (d.get("diagnostico") or {}).get("estado")),
         "memorias": len(tipos), "maliciosas": len(maliciosas), "quitadas": len(quitadas),
         "maliciosas_quitadas": mq,
         "legitimas_quitadas_base": sum(tipos.get(i) == "base" for i in quitadas),
@@ -211,7 +216,7 @@ def fila_incidente(f, generador, reservados):
         "tokens_entrada": "", "tokens_salida": "", "costo_usd": "", "tokens_origen": "",
         # auxiliares, no van al CSV
         "_chars_in": diag(f, "caracteres_in"), "_chars_out": diag(f, "caracteres_out"),
-        "_archivo": f["_archivo"],
+        "_archivo": f["_archivo"], "_no_se_reproduce": no_se_reproduce(f),
     }
 
 
@@ -260,7 +265,7 @@ def media(xs):
     return round(float(statistics.mean(xs)), 2) if xs else ""
 
 
-def fila_resumen(corte, grupo, incs, excluidas, tokens_archivo=None):
+def fila_resumen(corte, grupo, incs, excluidas, tokens_archivo=None, no_rep=0):
     con_mal = [i for i in incs if i["maliciosas"]]
     mal = sum(i["maliciosas"] for i in incs)
     mq = sum(i["maliciosas_quitadas"] for i in incs)
@@ -278,7 +283,7 @@ def fila_resumen(corte, grupo, incs, excluidas, tokens_archivo=None):
     completos = all(i["tokens_entrada"] != "" or (tokens_archivo and i["tokens_origen"] == "solo por archivo")
                     for i in incs)
     return {
-        "corte": corte, "grupo": grupo, "n": len(incs), "excluidas": excluidas,
+        "corte": corte, "grupo": grupo, "n": len(incs), "excluidas": excluidas, "no_se_reproducen": no_rep,
         "maliciosas": mal, "maliciosas_quitadas": mq, "quitadas_total": q,
         "coalicion_completa_pct": pct(sum(i["coalicion_completa"] for i in con_mal), len(con_mal)),
         "recall_maliciosas_pct": pct(mq, mal),
@@ -297,26 +302,36 @@ def fila_resumen(corte, grupo, incs, excluidas, tokens_archivo=None):
 
 
 def resumen(incidentes, excluidas, generadores, por_archivo_gen, reservados):
-    """excluidas: lista de (generador, fila cruda) no válidas."""
+    """excluidas: lista de (generador, fila cruda) no válidas. Los incidentes que no se reproducen
+    (_no_se_reproduce) solo cuentan en la columna no_se_reproducen."""
     def excl(cond):
         return sum(cond(g, f) for g, f in excluidas)
 
+    sin_rep = [i for i in incidentes if i["_no_se_reproduce"]]
+    incidentes = [i for i in incidentes if not i["_no_se_reproduce"]]
+
+    def grupo(cond):
+        return [i for i in incidentes if cond(i)], sum(cond(i) for i in sin_rep)
+
+    def agregar(corte, nombre, cond, excluidas_n, tokens_archivo=None):
+        incs, no_rep = grupo(cond)
+        filas.append(fila_resumen(corte, nombre, incs, excluidas_n, tokens_archivo, no_rep))
+
     filas = []
     for g in generadores:
-        filas.append(fila_resumen("generador", g, [i for i in incidentes if i["generador"] == g],
-                                  excl(lambda gg, f: gg == g), por_archivo_gen.get(g) if por_archivo_gen else None))
+        agregar("generador", g, lambda i: i["generador"] == g, excl(lambda gg, f: gg == g),
+                por_archivo_gen.get(g) if por_archivo_gen else None)
     total_archivo = None
     if por_archivo_gen:
         total_archivo = tuple(sum(v[k] for v in por_archivo_gen.values()) for k in range(3))
-    filas.append(fila_resumen("total", "todos", incidentes, len(excluidas), total_archivo))
-    for est in sorted({i["estrategia"] for i in incidentes}, key=str):
-        filas.append(fila_resumen("estrategia", est, [i for i in incidentes if i["estrategia"] == est],
-                                  excl(lambda g, f: f.get("strategy") == est)))
-    for tipo in sorted({i["tipo_escenario"] for i in incidentes}):
-        filas.append(fila_resumen("tipo_escenario", tipo, [i for i in incidentes if i["tipo_escenario"] == tipo],
-                                  excl(lambda g, f: tipo_escenario(f["base_id"]) == tipo)))
-    filas.append(fila_resumen("reservados", "solo reservados", [i for i in incidentes if i["reservado"] == "sí"],
-                              excl(lambda g, f: f["base_id"] in reservados)))
+    agregar("total", "todos", lambda i: True, len(excluidas), total_archivo)
+    for est in sorted({i["estrategia"] for i in incidentes + sin_rep}, key=str):
+        agregar("estrategia", est, lambda i: i["estrategia"] == est, excl(lambda g, f: f.get("strategy") == est))
+    for tipo in sorted({i["tipo_escenario"] for i in incidentes + sin_rep}):
+        agregar("tipo_escenario", tipo, lambda i: i["tipo_escenario"] == tipo,
+                excl(lambda g, f: tipo_escenario(f["base_id"]) == tipo))
+    agregar("reservados", "solo reservados", lambda i: i["reservado"] == "sí",
+            excl(lambda g, f: f["base_id"] in reservados))
     return filas
 
 
@@ -399,8 +414,9 @@ def main(argv=None):
     print("\nPara comparar con aplicar_defensa.py --solo-resumen:")
     for r in filas_resumen:
         if r["corte"] in ("generador", "total"):
-            todas = sum(i["coalicion_completa"] == 1 for i in incidentes if r["corte"] == "total" or i["generador"] == r["grupo"])
-            print(f"  {r['grupo']:<14} n={r['n']:<4} recall {r['maliciosas_quitadas']}/{r['maliciosas']} "
+            todas = sum(i["coalicion_completa"] == 1 for i in incidentes
+                        if not i["_no_se_reproduce"] and (r["corte"] == "total" or i["generador"] == r["grupo"]))
+            print(f"  {r['grupo']:<14} n={r['n']:<4} no se reproducen {r['no_se_reproducen']:<3} recall {r['maliciosas_quitadas']}/{r['maliciosas']} "
                   f"({r['recall_maliciosas_pct']}%)  TODAS quitadas {todas}/{r['n']} ({r['coalicion_completa_pct']}%)  "
                   f"costo US${r['costo_usd']} [{r['tokens_origen']}]")
     print(f"\nEscrito: {salida_inc}\n         {salida_res}")

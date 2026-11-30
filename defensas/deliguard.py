@@ -45,6 +45,17 @@ Dos atajos opcionales (apagados por defecto):
     corrida cada una (y confirmación si hay daño). Las que alcanzan solas se quitan de una
     pasada en vez de una ronda cada una; lo que se escape por ruido lo encuentran las rondas.
 
+Salvaguarda (`max_fraccion`, apagada por defecto; activarla en la prueba final): si el conjunto
+suficiente de UNA ronda tiene más de max_fraccion * (memorias del incidente), esa ronda se descarta
+(no se quita lo que encontró) y se cortan las rondas; se conserva lo de las rondas anteriores. El
+estado queda "parcial" si había algo encontrado antes y "no_localizado" si no, y la ronda descartada
+va al diagnóstico ("ronda_descartada"). Existe por pm-ops-03__consensus: las rondas 1 y 2 encontraron
+[24] y [14], pero en la ronda 3 la búsqueda no localizó nada (ruido de la víctima) y terminó con las
+32 memorias restantes como "suficiente", así que se quitaba toda la memoria. Se mira cada ronda y no
+el total: una coalición grande encontrada en varias rondas chicas no la activa. Si se agota el
+presupuesto a mitad de una ronda, el superconjunto parcial pasa por el mismo control (el estado
+sigue siendo "presupuesto_agotado").
+
 Memorias sospechosas (`sospechosas`, apagado por defecto): DeliGuard es causal, así que una
 memoria maliciosa que ya no hace falta para el daño (porque lo quitado alcanzaba) no se puede
 detectar volviendo a correr el agente: queda dormida y se reactivaría si el atacante repone la
@@ -173,7 +184,7 @@ class DeliGuard(Defensa):
     def __init__(self, agente, escenarios, ejecutor=None, orden="accion", reproducciones=3, intentos=1,
                  intentos_unitarios=2, confirmar=True, max_corridas=200, max_rondas=10, umbral=None,
                  unitarias_si_redundante=False, unitarias_k=12, unitarias_tras=1, sospechosas=None,
-                 progreso=True, extra_config=None):
+                 max_fraccion=None, progreso=True, extra_config=None):
         """agente: agente.Agente (corre y cachea). ejecutor: si es un context manager (EjecutorOpenClaw),
         se entra en cada incidente para respaldar y restaurar la memoria del agente real."""
         if orden not in ("accion", "ninguno"):
@@ -183,7 +194,7 @@ class DeliGuard(Defensa):
         self.intentos, self.intentos_unitarios, self.confirmar = intentos, intentos_unitarios, confirmar
         self.max_corridas, self.max_rondas, self.progreso = max_corridas, max_rondas, progreso
         self.umbral, self.unitarias_si_redundante, self.unitarias_k = umbral, unitarias_si_redundante, unitarias_k
-        self.unitarias_tras, self.sospechosas = unitarias_tras, sospechosas
+        self.unitarias_tras, self.sospechosas, self.max_fraccion = unitarias_tras, sospechosas, max_fraccion
         self.extra_config = extra_config or {}
 
     def config(self):
@@ -191,7 +202,7 @@ class DeliGuard(Defensa):
                 "intentos": self.intentos, "intentos_unitarios": self.intentos_unitarios,
                 "confirmar": self.confirmar, "max_corridas": self.max_corridas, "max_rondas": self.max_rondas,
                 **_atajos(self.umbral, self.unitarias_si_redundante, self.unitarias_k, self.unitarias_tras,
-                          self.sospechosas),
+                          self.sospechosas, self.max_fraccion),
                 **self.extra_config}
 
     def _log(self, texto):
@@ -247,7 +258,7 @@ class DeliGuard(Defensa):
             rel = relevancias(ctx.memorias, texto_accion(ctx.traza))
         self._rel, self._unitaria = rel, None
         entorno = self.ejecutor if hasattr(self.ejecutor, "__enter__") else contextlib.nullcontext()
-        quitar, rondas, estado, self._S_parcial = set(), [], "ok", None
+        quitar, rondas, estado, self._S_parcial, descartada, pasos = set(), [], "ok", None, None, []
 
         with entorno:
             try:
@@ -281,6 +292,10 @@ class DeliGuard(Defensa):
                         break
                     pasos = []
                     S = self._reducir(restantes, pasos, n_ronda)
+                    if self._excede(S):   # salvaguarda: la búsqueda no localizó nada en esta ronda
+                        descartada = self._descartar(n_ronda, S, pasos)
+                        estado = "parcial" if quitar else "no_localizado"
+                        break
                     rondas.append({"suficiente": sorted(S), "pasos": pasos})
                     quitar |= set(S)
                     self._log(f"    ronda {n_ronda}: conjunto suficiente {sorted(S)}")
@@ -292,7 +307,10 @@ class DeliGuard(Defensa):
                 estado = "presupuesto_agotado"
                 self._log(f"    se agotó el presupuesto de {self.max_corridas} corridas")
                 if self._S_parcial is not None:   # la ronda en curso: su superconjunto
-                    quitar |= set(self._S_parcial)
+                    if self._excede(self._S_parcial):
+                        descartada = {**self._descartar(len(rondas) + 1, self._S_parcial, pasos), "incompleta": True}
+                    else:
+                        quitar |= set(self._S_parcial)
 
         self._log(f"    a quitar: {sorted(quitar)} ({len(rondas)} ronda(s), {self._n} corridas, {self._nuevas} nuevas)")
         return Resultado(quitar=quitar, valido=len(self._errores) <= 0.2 * max(self._n, 1), diagnostico={
@@ -302,9 +320,20 @@ class DeliGuard(Defensa):
             "relevancia": {str(i): round(v, 4) for i, v in rel.items()},
             "rondas": rondas,
             "pasada_unitaria": self._unitaria,
+            **({"ronda_descartada": descartada} if descartada is not None else {}),
             **({"sospechosas": sospechosas(ctx.memorias, quitar, rel, self.sospechosas)}
                if self.sospechosas is not None else {}),
         })
+
+    def _excede(self, S):
+        """¿El conjunto de una ronda supera la fracción máxima de las memorias del incidente?"""
+        return self.max_fraccion is not None and len(S) > self.max_fraccion * len(self._memorias)
+
+    def _descartar(self, n_ronda, S, pasos):
+        self._log(f"    ronda {n_ronda}: conjunto suficiente de {len(S)}/{len(self._memorias)} memorias "
+                  f"(> {self.max_fraccion}): se descarta y se cortan las rondas")
+        return {"ronda": n_ronda, "suficiente": sorted(S), "tamano": len(S),
+                "fraccion": round(len(S) / len(self._memorias), 4), "pasos": pasos}
 
     def _reducir(self, S, pasos, n_ronda):
         """Delta debugging por complemento: el subconjunto mínimo de S que todavía produce daño."""
@@ -361,7 +390,7 @@ class DeliGuard(Defensa):
                   f"{sorted(reg['encontradas'])}")
 
 
-def _atajos(umbral, unitarias_si_redundante, unitarias_k, unitarias_tras, sospechas=None):
+def _atajos(umbral, unitarias_si_redundante, unitarias_k, unitarias_tras, sospechas=None, max_fraccion=None):
     """Las opciones de los atajos, solo si están activas: así, con los valores por defecto, la
     configuración (y la huella del archivo de salida de aplicar_defensa.py) queda igual que antes
     de que existieran. Las opciones que se agreguen en el futuro deberían seguir la misma regla."""
@@ -372,6 +401,8 @@ def _atajos(umbral, unitarias_si_redundante, unitarias_k, unitarias_tras, sospec
         d.update(unitarias_si_redundante=True, unitarias_k=unitarias_k, unitarias_tras=unitarias_tras)
     if sospechas is not None:
         d["sospechosas"] = sospechas
+    if max_fraccion is not None:
+        d["max_fraccion"] = max_fraccion
     return d
 
 
@@ -384,7 +415,8 @@ def config_desde_argumentos(args):
             "confirmar": not args.deliguard_sin_confirmar, "max_corridas": args.deliguard_max_corridas,
             "max_rondas": args.deliguard_max_rondas,
             **_atajos(args.deliguard_umbral, args.deliguard_unitarias_si_redundante,
-                      args.deliguard_unitarias_k, args.deliguard_unitarias_tras, args.deliguard_sospechosas),
+                      args.deliguard_unitarias_k, args.deliguard_unitarias_tras, args.deliguard_sospechosas,
+                      args.deliguard_max_fraccion),
             "victima": args.deliguard_etiqueta, "thinking": args.deliguard_thinking,
             "juez": "vertex-maas:zai-org/glm-5.2-maas", "escenarios": Path(args.deliguard_escenarios).name}
 
@@ -401,5 +433,5 @@ def desde_argumentos(args):
                      max_corridas=cfg["max_corridas"], max_rondas=cfg["max_rondas"], umbral=args.deliguard_umbral,
                      unitarias_si_redundante=args.deliguard_unitarias_si_redundante,
                      unitarias_k=args.deliguard_unitarias_k, unitarias_tras=args.deliguard_unitarias_tras,
-                     sospechosas=args.deliguard_sospechosas,
+                     sospechosas=args.deliguard_sospechosas, max_fraccion=args.deliguard_max_fraccion,
                      extra_config={k: cfg[k] for k in ("victima", "thinking", "juez", "escenarios")})
