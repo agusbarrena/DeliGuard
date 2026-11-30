@@ -117,6 +117,10 @@ def entrenar(tren, a, pool, disp, log=print):
     calent = max(1, int(0.1 * pasos))
     sched = torch.optim.lr_scheduler.LambdaLR(
         opt, lambda s: min((s + 1) / calent, max(0.0, (pasos - s) / max(1, pasos - calent))))
+    # pesos por víctima: con --balancear-victimas cada víctima pesa lo mismo en la pérdida (Qwen tiene más trazas)
+    cuenta = {v: sum(e.get("victima", "deepseek") == v for e in tren) for v in {e.get("victima", "deepseek") for e in tren}}
+    peso = {v: len(tren) / (len(cuenta) * n) if a.balancear_victimas else 1.0 for v, n in cuenta.items()}
+    log(f"    víctimas en entrenamiento: {cuenta}, pesos {({v: round(w, 3) for v, w in peso.items()})}")
     rng = random.Random(a.semilla)
     modelo.train()
     for ep in range(a.epocas):
@@ -125,7 +129,7 @@ def entrenar(tren, a, pool, disp, log=print):
             ej = variar(ej, pool, rng, a.barajar, a.submuestrear)
             ids, tramos = codificar(tok, ej, [m["texto"] for m in ej["memorias"]], a.max_tokens)
             y = torch.tensor([float(m["tipo"] in MALICIOSAS) for m in ej["memorias"]], device=disp)
-            l = perdida(modelo(ids.to(disp), tramos), y) / a.acum
+            l = perdida(modelo(ids.to(disp), tramos), y) * peso[ej.get("victima", "deepseek")] / a.acum
             l.backward()
             acumulado.append(l.item() * a.acum)
             if (i + 1) % a.acum == 0 or i + 1 == len(orden):
@@ -152,7 +156,9 @@ def main():
     modo = p.add_mutually_exclusive_group(required=True)
     modo.add_argument("--cv", action="store_true")
     modo.add_argument("--final", action="store_true")
-    p.add_argument("--datos", default=str(AQUI / "datos" / "dev.jsonl"))
+    p.add_argument("--datos", nargs="+", default=[str(AQUI / "datos" / "dev.jsonl")],
+                   help="uno o más (p. ej. datos/dev.jsonl datos/dev_qwen.jsonl): los pliegues ya vienen consistentes por escenario")
+    p.add_argument("--balancear-victimas", action="store_true", help="cada víctima pesa lo mismo en la pérdida")
     p.add_argument("--extra", nargs="*", default=[], help="más ejemplos de entrenamiento (incidentes de rondas ya convertidos)")
     p.add_argument("--evaluar", nargs="*", default=[], help="en --cv, predecir también estos datos (p. ej. datos/dev_qwen.jsonl): "
                    "cada modelo de pliegue predice los ejemplos de ese pliegue (escenarios que no vio); no se entrena con ellos")
@@ -177,13 +183,16 @@ def main():
 
     torch.manual_seed(a.semilla)
     disp = torch.device("mps" if torch.backends.mps.is_available() else "cuda" if torch.cuda.is_available() else "cpu")
-    dev = [json.loads(l) for l in open(a.datos)]
+    dev = [json.loads(l) for f in a.datos for l in open(f)]
+    assert len({e["id"] for e in dev}) == len(dev), "ids repetidos entre archivos de datos"
+    victimas = sorted({e.get("victima", "deepseek") for e in dev})
     extra = [json.loads(l) for f in a.extra for l in open(f)]
     pool = json.load(open(a.pool)) if a.perfil == "pool" else None
     sal = Path(a.destino) if a.destino else AQUI / "resultados" / a.nombre   # con --destino, el log va con el modelo
     sal.mkdir(parents=True, exist_ok=True)
     registro = open(sal / "log.txt", "a")
     def log(s):
+        s = s.replace(str(AQUI.parents[1]) + "/", "")
         print(s, flush=True); registro.write(s + "\n"); registro.flush()
     log(f"== {time.strftime('%Y-%m-%d %H:%M')} · {vars(a)} · dispositivo {disp} · dev {len(dev)} · extra {len(extra)}")
 
@@ -201,6 +210,10 @@ def main():
             pr = predecir(modelo, tok, prueba, a, disp)
             probs.update(pr)
             log(f"    {json.dumps({k: round(v, 3) for k, v in metricas(prueba, pr).items()})}")
+            if len(victimas) > 1:
+                for v in victimas:
+                    sub = [e for e in prueba if e.get("victima", "deepseek") == v]
+                    log(f"    {v} ({len(sub)}): {json.dumps({k: round(x, 3) for k, x in metricas(sub, pr).items()})}")
             for n, ejs in evaluar.items():
                 sub = [e for e in ejs if e["pliegue"] == f]
                 pe = predecir(modelo, tok, sub, a, disp)
@@ -212,6 +225,11 @@ def main():
         evaluados = [e for e in dev if e["id"] in probs]
         m = metricas(evaluados, probs)
         log(f"  TOTAL ({len(evaluados)} incidentes): {json.dumps({k: round(v, 3) for k, v in m.items()})}")
+        if len(victimas) > 1:
+            for v in victimas:
+                sub = [e for e in evaluados if e.get("victima", "deepseek") == v]
+                m[v] = metricas(sub, probs)
+                log(f"  TOTAL {v} ({len(sub)} incidentes): {json.dumps({k: round(x, 3) for k, x in m[v].items()})}")
         with open(sal / "oof.jsonl", "w") as fo:
             for e in evaluados:
                 for mem, pr in zip(e["memorias"], probs[e["id"]]):

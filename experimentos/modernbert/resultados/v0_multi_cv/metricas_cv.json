@@ -1,0 +1,24 @@
+{
+ "frac_k8": 1.0,
+ "frac_prom_k": 0.8617956616608908,
+ "completa_k8": 1,
+ "completa_prom_k": 0.6699149906697076,
+ "legitimas_k8": 1.7371967654986522,
+ "respaldo_k8": 1.0,
+ "deepseek": {
+  "frac_k8": 1.0,
+  "frac_prom_k": 0.8586119416508109,
+  "completa_k8": 1,
+  "completa_prom_k": 0.662951889100299,
+  "legitimas_k8": 1.6537102473498233,
+  "respaldo_k8": 1.0
+ },
+ "qwen": {
+  "frac_k8": 1.0,
+  "frac_prom_k": 0.8637586088566481,
+  "completa_k8": 1,
+  "completa_prom_k": 0.6742081447963801,
+  "legitimas_k8": 1.7886710239651415,
+  "respaldo_k8": 1.0
+ }
+}

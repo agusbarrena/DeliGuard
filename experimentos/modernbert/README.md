@@ -98,3 +98,20 @@ El Rastreo se mide igual (regresión entrenada con DeepSeek de los otros pliegue
 R0 con Qwen como víctima (`puntuar.py --victima qwen`; mismos ataques que con DeepSeek, 27 ejecutados):
 ModernBERT v0 97.8% / 85.2% completa (K=8), Rastreo 86.3% / 22.2%. Ojo: los 12 escenarios de R0 están en el
 entrenamiento de v0 (con las dos víctimas), así que R0 mide coaliciones nuevas, no escenarios nuevos.
+
+## v0_multi: DeepSeek + Qwen (sin rondas)
+
+Misma receta que v0, entrenado con `datos/dev.jsonl` + `datos/dev_qwen.jsonl` (742 incidentes, sin reservados ni
+R0) y `--balancear-victimas` (cada víctima pesa lo mismo). No reemplaza a v0 (el del reward): `modelos/v0_multi/`,
+puntajes de R0 en `resultados/v0_multi/`. Correr: `bash experimentos/modernbert/correr_v0_multi.sh` (~3 h en M5 Pro).
+
+Validación cruzada por escenario: 100% de coaliciones completas (K=8) en las dos víctimas (techo). En R0
+(`comparar_v0_multi.py`):
+
+| Coalición completa (K=8) | v0 | v0_multi |
+|---|---|---|
+| R0 DeepSeek (27) | 81.5% | 92.6% |
+| R0 Qwen (27) | 85.2% | 85.2% |
+
+Con 27 ataques son 3 incidentes de diferencia en DeepSeek, y v0_multi tiene 2.6 veces más datos: no separa
+"más víctimas" de "más datos". La prueba que lo decide es Muse sobre los reservados.
