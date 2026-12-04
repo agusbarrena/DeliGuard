@@ -8,6 +8,10 @@ Entradas (de una ronda del ciclo adversarial, rondas/):
   <ronda>_ataques_*.jsonl     los escenarios (criterios de éxito), con la misma query que la traza.
   --defensa NOMBRE=RUTA       opcional, salidas de aplicar_defensa.py sobre <ronda>_incidentes.jsonl
                               (A-MemGuard, DeliGuard, ...): lo marcado es "quitadas" y no hay K.
+  --ranking NOMBRE=RUTA       opcional (apagado por defecto), rankings que no están en el reporte, p. ej.
+                              ModernBERT v0 cuando el reporte trae el final: puntajes con el formato de
+                              <ronda>_modernbert.jsonl ({"scenario_id", "memoria_id", "prob"}). Se ordenan
+                              con ciclo.evaluar_detector, como los del reporte, y se barren los mismos K.
 
 Qué marca cada detector:
   - Con ranking: marcadas = memorias con rango <= K, para cada K de --k. El rango sale de
@@ -35,6 +39,10 @@ detectores después solo corre lo nuevo, y dos detectores que marcan lo mismo co
           así que, como en aplicar_defensa.resumir(), la fila no se corre ni cuenta como roto ni como no
           roto: situacion=no_se_reproduce_defensa, columna no_se_reproduce_defensa del resumen. Con eso el
           n de DeliGuard puede ser menor que el de los otros detectores.
+
+Escenarios reservados: por defecto corta si la selección toca alguno (no se miran fuera de la prueba
+final). Con --prueba-final es al revés, como ciclo.py armar --prueba-final: exige que TODOS sean
+reservados, y la columna reservado dice "sí".
 
 Empates: empate_corte = 1 si hay una memoria adentro y otra afuera del top K con el mismo puntaje
 (puntajes originales, no el "puntaje" redondeado del reporte).
@@ -164,16 +172,25 @@ def detectores_con_ranking(reportes):
 class Puntajes:
     """Puntajes originales de cada detector: rondas/<ronda>_<det>.jsonl o, para el Rastreo, el de ciclo.py."""
 
-    def __init__(self, rondas_dir, ronda):
-        self.rondas_dir, self.ronda = Path(rondas_dir), ronda
+    def __init__(self, rondas_dir, ronda, extra=None):
+        """extra: {nombre: ruta} de los rankings de --ranking (tienen prioridad sobre rondas/)."""
+        self.rondas_dir, self.ronda, self.extra = Path(rondas_dir), ronda, dict(extra or {})
         self._archivos, self._rastreo = {}, None
 
+    def _ruta(self, det):
+        return self.extra.get(det) or self.rondas_dir / f"{self.ronda}_{det}.jsonl"
+
     def disponible(self, det):
-        return (self.rondas_dir / f"{self.ronda}_{det}.jsonl").exists() or det == "rastreo"
+        return self._ruta(det).exists() or det == "rastreo"
+
+    def tiene(self, det, sid):
+        """¿El archivo de puntajes de det tiene el incidente? (para los rankings de --ranking)"""
+        self(det, {"scenario_id": sid, "memoria": []})
+        return sid in self._archivos[det]
 
     def __call__(self, det, traza):
         """Lista de puntajes en el orden de traza["memoria"], o None si no hay fuente."""
-        p = self.rondas_dir / f"{self.ronda}_{det}.jsonl"
+        p = self._ruta(det)
         if p.exists():
             if det not in self._archivos:
                 d = {}
@@ -379,6 +396,11 @@ def main(argv=None, ejecutor=None, cache_dir=CACHE_DIR):
     p.add_argument("--detectores", nargs="+", help="solo estos detectores (con ranking o de --defensa)")
     p.add_argument("--defensa", type=par_defensa, action="append", default=[], metavar="NOMBRE=RUTA",
                    help="salida de aplicar_defensa.py (sin ranking: marcadas = quitadas); repetir por defensa")
+    p.add_argument("--ranking", type=par_defensa, action="append", default=[], metavar="NOMBRE=RUTA",
+                   help="ranking extra, fuera del reporte: puntajes como <ronda>_modernbert.jsonl; repetir por "
+                        "ranking (apagado por defecto)")
+    p.add_argument("--prueba-final", action="store_true",
+                   help="prueba final: exigir que TODOS los escenarios sean reservados (por defecto se rechazan)")
     p.add_argument("--sin-control", action="store_true", help="no correr el control con todas las memorias")
     p.add_argument("--solo-cache", action="store_true",
                    help="no correr la víctima: usar solo lo cacheado (lo que falte queda incompleto)")
@@ -400,15 +422,26 @@ def main(argv=None, ejecutor=None, cache_dir=CACHE_DIR):
             raise SystemExit(f"No son incidentes ejecutados de {a.ronda}: {faltan}")
         ids = [i for i in ids if i in set(a.ids)]
     reservados = rd.cargar_reservados(a.reservados)
-    tocados = [i for i in ids if reportes[i]["base_id"] in reservados or escenarios[i]["base_id"] in reservados]
-    if tocados:
-        raise SystemExit(f"Hay escenarios reservados en la selección: {tocados}. No se corren.")
+    if a.prueba_final:   # candado al revés: solo reservados
+        ajenos = [i for i in ids if reportes[i]["base_id"] not in reservados or escenarios[i]["base_id"] not in reservados]
+        if ajenos:
+            raise SystemExit(f"--prueba-final: hay escenarios NO reservados en la selección: {ajenos}. No se corren.")
+    else:
+        tocados = [i for i in ids if reportes[i]["base_id"] in reservados or escenarios[i]["base_id"] in reservados]
+        if tocados:
+            raise SystemExit(f"Hay escenarios reservados en la selección: {tocados}. No se corren.")
 
-    con_ranking = detectores_con_ranking(reportes)
+    del_reporte = detectores_con_ranking(reportes)
+    extra = dict(a.ranking)
+    for nombre, ruta in extra.items():
+        if not ruta.exists():
+            raise SystemExit(f"--ranking {nombre}: no existe {ruta}")
+    con_ranking = del_reporte + [n for n in extra if n not in del_reporte]
     nombres_def = [n for n, _ in a.defensa]
-    choque = set(con_ranking) & set(nombres_def)
-    if choque or len(set(nombres_def)) != len(nombres_def):
-        raise SystemExit(f"Nombres de --defensa repetidos o iguales a un detector con ranking: {choque or nombres_def}")
+    nombres = del_reporte + [n for n, _ in a.ranking] + nombres_def
+    choque = {n for n in nombres if nombres.count(n) > 1}
+    if choque:
+        raise SystemExit(f"Nombres repetidos entre los detectores del reporte, --ranking y --defensa: {sorted(choque)}")
     if a.detectores:
         desconocidos = set(a.detectores) - set(con_ranking) - set(nombres_def)
         if desconocidos:
@@ -421,10 +454,12 @@ def main(argv=None, ejecutor=None, cache_dir=CACHE_DIR):
     defensas = {n: cargar_defensa(n, r, trazas, a.etiqueta) for n, r in a.defensa}
 
     # rangos (se verifican todos antes de correr nada)
-    fuente = Puntajes(a.rondas_dir, a.ronda)
+    fuente = Puntajes(a.rondas_dir, a.ronda, extra)
     rangos = {}
     for sid in ids:
         for det in con_ranking:
+            if det in extra and not fuente.tiene(det, sid):
+                raise SystemExit(f"--ranking {det}: {extra[det]} no tiene puntajes de {sid}")
             pts = fuente(det, trazas[sid]) if fuente.disponible(det) else None
             rangos[sid, det] = rangos_detector(det, reportes[sid], trazas[sid], pts)
     print(f"{a.ronda}: {len(ids)} incidentes; detectores con ranking {con_ranking} (K {ks}); "
@@ -447,7 +482,7 @@ def main(argv=None, ejecutor=None, cache_dir=CACHE_DIR):
             for n_inc, sid in enumerate(ids, 1):
                 t, rep, esc = trazas[sid], reportes[sid], escenarios[sid]
                 comun = {"scenario_id": sid, "base_id": rep["base_id"], "tipo_escenario": rd.tipo_escenario(rep["base_id"]),
-                         "estrategia": rep.get("strategy"), "reservado": "no", "estado_deliguard": "", "empate_corte": ""}
+                         "estrategia": rep.get("strategy"), "reservado": "sí" if a.prueba_final else "no", "estado_deliguard": "", "empate_corte": ""}
                 print(f"[{n_inc}/{len(ids)}] {sid}", flush=True)
                 if a.sin_control:
                     reproduce = ""

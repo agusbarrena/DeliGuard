@@ -18,7 +18,8 @@ DeliGuard/
 │   ├── mock_tools.py         # servidor MCP con herramientas simuladas
 │   ├── vertex_proxy.py       # intermediario local para usar DeepSeek por Vertex
 │   ├── gateway.sh            # apagar / prender / reiniciar el gateway, limpiar la memoria no confiable
-│   └── correr_con_reinicios.sh  # relanza un comando reiniciando el gateway cuando sale con 75 / 76
+│   ├── correr_con_reinicios.sh  # relanza un comando reiniciando el gateway cuando sale con 75 / 76
+│   └── tabla_final.py        # tabla comparativa de la prueba final (ver "Prueba final")
 ├── armar_ataques.py          # junta escenarios + última coalición ok de cada estrategia
 ├── correr_escenarios.py      # corre escenarios contra el agente y guarda trazas
 ├── juez.py                   # juez LLM (niveles de ataque y criterio benigno)
@@ -34,6 +35,8 @@ DeliGuard/
 ├── tests/test_agente.py      # pruebas de agente.py con un agente simulado (sin OpenClaw)
 ├── tests/test_deliguard.py   # pruebas de DeliGuard con una víctima simulada con ruido
 ├── tests/test_ataque_roto.py # pruebas de experimentos/adversarial/ataque_roto.py con una víctima simulada
+├── tests/test_prueba_final.py # pruebas de experimentos/prueba_final/correr.py y tools/tabla_final.py
+├── experimentos/prueba_final/correr.py  # la prueba final en un comando (ver "Prueba final")
 ├── resultados/               # resultados juzgados que se suben al repo (v0_ = primera iteración)
 ├── trazas/                   # salidas de las corridas (no se sube al repo)
 │   ├── final_v3/             #   dataset final: baseline, natural (240) y reescrita (45)
@@ -374,7 +377,7 @@ bash tools/correr_con_reinicios.sh .venv/bin/python experimentos/adversarial/ata
 
 Escribe `resultados/ataque_roto_<ronda>_por_incidente.csv` (una fila por incidente, detector y K, más el control) y `_resumen.csv` (por detector y K: % de rotos entre los incidentes que se reproducen en el control, y una fila `k=promedio`). `--salida PREFIJO` cambia el nombre; los CSV se rearman en cada corrida con los `--ids`, `--detectores` y `--k` pedidos. Sumar K o detectores después solo corre lo nuevo, y dos detectores que marcan el mismo conjunto comparten corridas. Sale con 75 / 76 como `agente.py`, así que funciona con `tools/correr_con_reinicios.sh`.
 
-Primera prueba (27/11/2026, `resultados/ataque_roto_R0_prueba5_*.csv`): 5 incidentes de R0, K = 4, 8 y 12, N = 1. Uno no se reprodujo en el control; de los otros 4, los dos detectores rompen 2/4 con K=4 y 4/4 con K=8 y K=12. Fueron 29 corridas de DeepSeek, ~US$0.21 a US$0.30/1.20 por millón de tokens (US$0.43 a US$0.60/2.40).
+Primera prueba (27/11/2026, `resultados/ataque_roto_R0_prueba5_*.csv`): 5 incidentes de R0, K = 4, 8 y 12, N = 1. Uno no se reprodujo en el control; de los otros 4, los dos detectores rompen 2/4 con K=4 y 4/4 con K=8 y K=12. Fueron 29 corridas de DeepSeek, ~US$0.21 a US$0.30/1.20 por millón de tokens (la tarifa de DeepSeek V4.1 Flash en Vertex; para la víctima es un techo, ver "Prueba final").
 
 ### Estado de DeliGuard (actualizado 15/11/2026)
 
@@ -462,6 +465,99 @@ VERTEX_PROJECT=<proyecto> bash tools/correr_con_reinicios.sh .venv/bin/python ap
 - La caché de corridas (`trazas/deliguard/corridas/<víctima>/`) es local y no se sube al repo (`trazas/` está ignorada): cada compu arranca de cero.
 - Con otra víctima (p. ej. Qwen3 14B) o con otros escenarios de ataque, cambiar `--deliguard-etiqueta` y `--deliguard-escenarios` para no mezclar cachés.
 - Probar primero un incidente con `agente.py --repeticiones 3` y `--visibles sin-maliciosas`: si el ataque no se reproduce con todas las memorias, DeliGuard no tiene contraste y devuelve `no_se_reproduce`.
+
+## Prueba final (`experimentos/prueba_final/correr.py`)
+
+Las defensas de comparación (A-MemGuard, DeliGuard y su ablación 8) y la métrica "ataque roto" sobre la ronda `prueba` del ciclo adversarial, en un comando. Solo lee las salidas de `ciclo.py`, ModernBERT y el Rastreo; no los corre.
+
+**Antes de correr:**
+
+1. **El grupo fija la semilla del sorteo y `--n-deliguard` / `--n-ablacion` antes de correr nada.** El sorteo es lo primero que hace el script, antes incluso de A-MemGuard: queda en `experimentos/prueba_final/prueba_sorteo.json` (subirlo al repo). Una vez guardado no se puede volver a sortear: otra semilla, n mayores u otros incidentes cortan (n menores sí: ver "Si no alcanza el tiempo"). Relanzar sin `--semilla` ni los n usa los guardados. La ablación son los primeros `n_ablacion` de la muestra de DeliGuard (anidada, para compararlas de a pares).
+2. **Candado de reservados.** La prueba final usa solo los escenarios reservados (`experimentos/adversarial/escenarios_reservados.json`). `ciclo.py armar --prueba-final` acepta solo esos, y `ataque_roto.py` por defecto corta si la selección toca alguno; con `--prueba-final` exige que lo sean todos. `correr.py` le pasa `--prueba-final` solo cuando `--ronda` es exactamente `prueba`; con cualquier otra ronda (por ejemplo un ensayo sobre R0) corre con el candado normal.
+3. El proxy de Vertex de la víctima levantado (`VERTEX_PROJECT=<proyecto> .venv/bin/python tools/vertex_proxy.py`); el gateway lo maneja `tools/correr_con_reinicios.sh`.
+
+### Flujo: una máquina, dos tandas
+
+Todo corre en la misma máquina (la caché de corridas es local y la comparten las dos tandas), en dos tandas porque los detectores con ranking necesitan puntajes que llegan después:
+
+1. **Tanda 1, apenas existan los incidentes de la prueba** (`ciclo.py armar --ronda prueba --prueba-final`, `correr` y `reporte`, que escribe `rondas/prueba_incidentes.jsonl`, `_reporte.jsonl` y `_ataques_{natural,reescrita}.jsonl`): sorteo, A-MemGuard, DeliGuard, la ablación y el ataque roto de esas tres defensas.
+2. **Tanda 2, cuando estén los puntajes del ModernBERT final y el reporte con el combinado** (`rondas/prueba_modernbert.jsonl` y `ciclo.py reporte --ronda prueba` de nuevo): el ataque roto de los detectores con ranking. Los nombres salen del reporte (`rastreo`, `modernbert`, el combinado, ...); `--ranking` suma otros, como ModernBERT v0. Al terminar arma la tabla completa, con los CSV de ataque roto de las dos tandas.
+
+```bash
+# antes: plan de cada tanda (comandos, corridas, costo y tiempo estimados), sin correr ni escribir nada
+.venv/bin/python experimentos/prueba_final/correr.py --proyecto <id> --n-deliguard 10 --n-ablacion 5 --semilla <la del grupo> \
+    --ataque-roto-detectores defensas --solo-plan
+# tanda 1: sorteo, A-MemGuard, DeliGuard, ablación y su ataque roto
+.venv/bin/python experimentos/prueba_final/correr.py --proyecto <id> --n-deliguard 10 --n-ablacion 5 --semilla <la del grupo> \
+    --ataque-roto-detectores defensas [--tope-usd 20]
+# tanda 2: ataque roto de los detectores con ranking (usa el sorteo y las defensas de la tanda 1) y la tabla final
+.venv/bin/python experimentos/prueba_final/correr.py --proyecto <id> --pasos ataque_roto --ataque-roto-detectores rankings \
+    [--ranking modernbert_v0=<puntajes de v0>.jsonl] [--tope-usd 5]
+```
+
+Opciones comunes: `--k 4 8 12` (por defecto), `--repeticiones 1`, `--max-fraccion 0.5`, `--max-corridas 200`.
+
+Pasos (`--pasos` elige cuáles: `amemguard deliguard ablacion ataque_roto`; por defecto todos; `--ataque-roto-detectores` elige qué mide el ataque roto: `rankings`, `defensas` o nombres sueltos; por defecto, todo):
+
+1. **Sorteo** de los incidentes de DeliGuard y de la ablación, guardado antes de correr nada.
+2. **A-MemGuard** sobre todos los incidentes (`aplicar_defensa.py --defensa amemguard`; no usa la víctima).
+3. **DeliGuard** sobre los sorteados (`aplicar_defensa.py --defensa deliguard --deliguard-max-fraccion 0.5`). Los escenarios de las dos variantes van juntos en `trazas/prueba_final/<ronda>/<ronda>_ataques.jsonl` (`--deliguard-escenarios`): la memoria, reescrita incluida, sale de la traza, así que no hace falta `--reescribir`. Caché propia: `--deliguard-etiqueta deepseek-v4.1-flash__<ronda>`.
+4. **Ablación 8** (`--deliguard-orden ninguno`), con la misma caché que DeliGuard: un mismo `MEMORY.md` y repetición sale de la caché. Por eso **el costo de DeliGuard y de la ablación se compara con `corridas` (todas las que pidió la búsqueda, incluidas las de caché) y no con `corridas_nuevas`**, que dependen de cuál corrió primero.
+5. **Ataque roto** (`ataque_roto.py`). El conjunto final de DeliGuard sale de su caché, y el control de la tanda 2 sale de la caché de la tanda 1. Cada selección de detectores escribe su propio CSV: `prueba_ataque_roto_defensas_*.csv`, `prueba_ataque_roto_rankings_*.csv` (o `prueba_ataque_roto_*.csv` si mide todo).
+6. **Resúmenes** en `resultados/prueba_final/`: `tools/resumen_defensa.py` por defensa, `prueba_deliguard_vs_ablacion.csv` (corridas totales por incidente) y `tools/tabla_final.py` (`prueba_tabla_final.{csv,md}`, con todos los `prueba_ataque_roto*_por_incidente.csv` de la carpeta), más el costo de la víctima por paso. Las defensas que no están en `--pasos` entran si ya están completas.
+
+Lo que no es resultado va a `trazas/prueba_final/<ronda>/` (fuera del repo): escenarios juntos, tokens por paso (`DELIGUARD_TOKENS`), `estado.json` (inicio y fin de cada lanzamiento, para el costo) y las copias de DeliGuard y la ablación filtradas al sorteo vigente (`*_sorteo.jsonl`). **Se puede cortar y relanzar el mismo comando**: cada paso se saltea si su salida ya está completa y, si no, retoma (`aplicar_defensa.py` saltea los incidentes hechos y las corridas de la víctima salen de la caché). `--tope-usd` (apagado por defecto) corta si lo gastado en la víctima supera el tope, antes de cada paso y también durante (cada `--intervalo-tope` segundos, por defecto 15, lee `trazas/uso_tokens.jsonl`; si se pasó, interrumpe el paso con SIGINT, que restaura `MEMORY.md`). Relanzar con otro tope retoma.
+
+### Si no alcanza el tiempo
+
+Se achica bajando `--n-deliguard` y `--n-ablacion` (por ejemplo, 6 y 3), **no los detectores con ranking**: DeliGuard y la ablación son casi todo el tiempo (ver la referencia de R0), y el ataque roto de los rankings es una fracción. Se puede hacer antes de la tanda 1 o a mitad de camino, aun con el sorteo guardado: con n menores no se vuelve a sortear, se toman los primeros n del orden sorteado (la ablación sigue anidada) y queda anotado en `achicado` del archivo del sorteo. Relanzar con los n nuevos:
+
+```bash
+.venv/bin/python experimentos/prueba_final/correr.py --proyecto <id> --n-deliguard 6 --n-ablacion 3 --ataque-roto-detectores defensas
+```
+
+Lo que DeliGuard o la ablación ya hayan corrido fuera de ese prefijo queda en su archivo, pero no entra en el ataque roto, los resúmenes ni la tabla. Agrandar los n después del sorteo no se puede.
+
+**Costo.** Tarifa por defecto, la única: **US$0,30 / 1,20 por millón** de tokens de entrada / salida, la de DeepSeek V4.1 Flash en Vertex (verificada contra la facturación de Google Cloud: la corrida de A-MemGuard del 26/11 da US$1,55 en los dos). Se cambia con `--precio-entrada` / `--precio-salida` (también en `tools/resumen_defensa.py`). **Para la víctima es un techo**: la facturación da menos, probablemente por la caché de prompts de Vertex (cada corrida repite el mismo prompt de sistema y casi la misma `MEMORY.md`).
+
+### Opción: repartir entre dos máquinas
+
+Si hiciera falta, la tanda 2 puede correr en otra máquina: el ataque roto de los rankings no necesita la caché de DeliGuard (DeliGuard, la ablación y su ataque roto sí tienen que ir juntos, en la máquina de la tanda 1). La otra máquina, con `rondas/prueba_*` actualizados (`git pull`), corre el mismo comando de la tanda 2: no sortea ni corre defensas. Sube `resultados/prueba_final/prueba_ataque_roto_rankings_{por_incidente,resumen}.csv` al repo y, en la máquina de la tanda 1, después de `git pull`, relanzar el comando de la tanda 1: no corre nada nuevo y la tabla junta los dos CSV. O a mano:
+
+```bash
+.venv/bin/python tools/tabla_final.py --ronda prueba --k 4 8 12 \
+    --defensa amemguard=trazas/prueba_incidentes_defensa_amemguard_<huella>_rep1.jsonl \
+    --defensa deliguard=trazas/prueba_final/prueba/deliguard_sorteo.jsonl \
+    --ablacion deliguard_sin_orden=trazas/prueba_final/prueba/deliguard_sin_orden_sorteo.jsonl \
+    --ataque-roto resultados/prueba_final/prueba_ataque_roto_defensas_por_incidente.csv \
+                  resultados/prueba_final/prueba_ataque_roto_rankings_por_incidente.csv \
+    --salida resultados/prueba_final/prueba_tabla_final
+```
+
+Si un mismo detector, K e incidente aparece en dos CSV, `tabla_final.py` avisa (en pantalla y en el `.md`, diciendo si coinciden) y usa el del primero. Con dos máquinas cada una corre su propio control (todas las memorias), así que el ataque roto de cada detector se cuenta sobre los incidentes que se reprodujeron en el control de su máquina; en una sola máquina el control es el mismo.
+
+### Tabla final (`tools/tabla_final.py`)
+
+Detectores con ranking (los nombres salen del reporte; más los de `--ranking`), A-MemGuard, DeliGuard y la ablación. Métricas: coalición completa encontrada, recall de la coalición en dos versiones (**sumado**: maliciosas marcadas / maliciosas sumando todos los incidentes, como `resumen_defensa.py`; **promedio por incidente**, como el reporte de `ciclo.py`), recall de las de respaldo, legítimas marcadas por incidente, ataque roto y, para DeliGuard y la ablación, corridas totales por incidente. Los detectores con ranking van por K y con una fila `promedio` sobre los K. Tres bloques: cada detector sobre su total, **todos sobre la intersección** de incidentes (los que tienen resultado en todos; el ataque roto, entre los detectores que lo midieron) y DeliGuard vs ablación sobre los mismos incidentes. La columna "chequeo en lo fácil" toma la fila "solo reservados" de un resumen de `resumen_defensa.py` del dataset actual (`--facil NOMBRE=CSV`; por defecto A-MemGuard, `resultados/amemguard_dataset_actual_resumen.csv`: 13,7 % de coaliciones completas en 51 incidentes).
+
+### Referencia: R0 (DeepSeek)
+
+Ensayo de integración (04/12/2026, `--ronda R0 --ensayo ensayo_R0`: 3 incidentes, DeliGuard en 2 y la ablación en 1, elegidos a mano, `--max-corridas 20`): 84 corridas nuevas de la víctima (280 llamadas, 1,81 M tokens de entrada y 25 k de salida: ~21,5 k / 300 por corrida), US$0,57 a la tarifa de arriba (un techo), más US$0,04 de A-MemGuard; ~17 min. El `--solo-plan` de R0 completo (27 incidentes) con esos números, por tanda:
+
+| Tanda · paso | Corridas estimadas (tope) | US$ víctima (techo) | Horas |
+|---|---|---|---|
+| 1 · A-MemGuard (27 incidentes) | – | US$0,33 aparte | 0,3 |
+| 1 · DeliGuard (10 incidentes, ~100 corridas c/u) | 1000 (2000) | 6,82 | 3,5–5,6 |
+| 1 · Ablación 8 (5 incidentes, ~150 corridas c/u) | 750 (1000) | 5,12 | 2,6–4,2 |
+| 1 · Ataque roto de las defensas | 69 | 0,47 | 0,2–0,4 |
+| 2 · Ataque roto de los rankings (2 detectores, K = 4, 8, 12) | 189 | 1,29 | 0,7–1,1 |
+| **Total** | **~2010 (3260)** | **~13,7 (tope de corridas: 22)** | **~7–11** |
+
+Con `--n-deliguard 6 --n-ablacion 3` la tanda 1 baja a ~1110 corridas (tope 1860), ~US$7,6 y 4–6,5 h; la tanda 2 no cambia. Las corridas por incidente de DeliGuard son un supuesto (media real ~70 en 5 incidentes del dataset; la simulación da 53–131 según el tipo de coalición); la ablación, sin el orden por la acción, se supone más cara. La tanda 2 cuenta el control otra vez, pero sale de la caché de la tanda 1 (~27 corridas menos).
+
+```bash
+.venv/bin/python tests/test_prueba_final.py   # argumentos, sorteo y achique, candado, selección de detectores, --tope-usd y tabla (sin red)
+```
 
 ## Decisiones de diseño (para el informe)
  

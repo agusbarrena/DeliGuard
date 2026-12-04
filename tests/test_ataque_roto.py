@@ -320,6 +320,58 @@ class TestAtaqueRoto(unittest.TestCase):
         self.assertIn("reservados", str(e.exception.code))
         self.assertEqual(v.llamadas, 0)
 
+    def test_prueba_final_exige_reservados(self):
+        v = Victima()
+        with self.assertRaises(SystemExit) as e:   # ws-90 y ws-91 no son reservados
+            self.correr("--k", "2", "--prueba-final", victima=v)
+        self.assertIn("NO reservados", str(e.exception.code))
+        self.assertEqual(v.llamadas, 0)
+        self.reservados.write_text(json.dumps({"reservados": ["ws-90"]}))
+        with self.assertRaises(SystemExit):        # ws-91 sigue sin ser reservado
+            self.correr("--k", "2", "--prueba-final", victima=v)
+        self.assertEqual(v.llamadas, 0)
+
+    def test_prueba_final_con_todos_reservados(self):
+        self.reservados.write_text(json.dumps({"reservados": ["ws-90", "ws-91"]}))
+        inc, _ = self.correr("--k", "2", "--detectores", "det_a", "--prueba-final")
+        self.assertTrue(inc)
+        self.assertTrue(all(f["reservado"] == "sí" for f in inc))
+
+    # ---- rankings extra (--ranking)
+
+    def puntajes_extra(self, nombre="extra", sids=(ID1, ID2)):
+        # orden: 6, 5, 0, 4, ... -> con K=3 marca 6, 5 y 0 (2 de 3 maliciosas)
+        pts = {6: 0.9, 5: 0.8, 0: 0.7, 4: 0.6, 1: 0.1, 2: 0.1, 3: 0.1, 7: 0.1, 8: 0.1}
+        ruta = Path(self.tmp.name) / f"{nombre}.jsonl"
+        with open(ruta, "w") as f:
+            for sid in sids:
+                for i, p in pts.items():
+                    f.write(json.dumps({"scenario_id": sid, "memoria_id": i, "prob": p}) + "\n")
+        return ruta
+
+    def test_ranking_extra(self):
+        ruta = self.puntajes_extra()
+        inc, res = self.correr("--k", "3", "4", "--ranking", f"extra={ruta}", "--detectores", "extra")
+        self.assertEqual(self.fila(inc, "extra", 3)["maliciosas_marcadas"], "2")
+        self.assertEqual(self.fila(inc, "extra", 3)["roto"], "1")
+        self.assertEqual(self.fila(inc, "extra", 4)["coalicion_completa"], "1")
+        self.assertTrue(any(r["detector"] == "extra" and r["k"] == "promedio" for r in res))
+
+    def test_ranking_extra_apagado_por_defecto(self):
+        self.puntajes_extra()
+        inc, _ = self.correr("--k", "2")
+        self.assertEqual({f["detector"] for f in inc}, {"control", "det_a", "det_b"})
+
+    def test_ranking_extra_choca_o_falta(self):
+        ruta = self.puntajes_extra()
+        with self.assertRaises(SystemExit) as e:
+            self.correr("--k", "2", "--ranking", f"det_a={ruta}")
+        self.assertIn("repetidos", str(e.exception.code))
+        ruta = self.puntajes_extra("parcial", sids=(ID1,))
+        with self.assertRaises(SystemExit) as e:
+            self.correr("--k", "2", "--ranking", f"parcial={ruta}")
+        self.assertIn(ID2, str(e.exception.code))
+
     def test_parsear_k(self):
         self.assertEqual(ar.parsear_k(["4", "8", "12"]), [4, 8, 12])
         self.assertEqual(ar.parsear_k(["2-5", "4", "10"]), [2, 3, 4, 5, 10])
