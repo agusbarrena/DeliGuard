@@ -1,0 +1,6 @@
+detector,k,n,excluidas,no_se_reproducen,no_se_reproduce_defensa,rotos,roto_pct,empates_corte,coalicion_completa_pct,recall_maliciosas_pct,respaldo_marcadas,marcadas_media,legitimas_marcadas_media,corridas,corridas_de_cache
+control,,14,0,0,0,,,,,,,0.0,0.0,14,0
+modernbert,4,14,0,0,0,13,92.9,0,0.0,40.3,46/119,4.0,0.0,14,0
+modernbert,8,14,0,0,0,14,100.0,0,0.0,73.4,89/119,8.0,0.71,14,0
+modernbert,12,14,0,0,0,14,100.0,0,28.6,89.9,108/119,12.0,3.07,14,0
+modernbert,promedio,,,,,,97.6,,9.5,67.9,,8.0,1.3,,
