@@ -42,7 +42,18 @@ bash experimentos/modernbert/correr_v0.sh                   # 2 validaciones cru
 ```
 
 Para una ronda nueva: `ciclo.py reporte --ronda R1` -> `puntuar.py --ronda R1 --modelo v0` -> `ciclo.py reporte --ronda R1`.
-El modelo (`modelos/`, ~600 MB) no está en git: lo regenera `correr_v0.sh`.
+Los modelos (`modelos/`, ~570 MB cada uno) no están en git (GitHub no acepta archivos de más de 100 MB).
+
+**v0_multi** (el detector objetivo de R1) está en Drive:
+[DeliGuard - ModernBERT v0_multi](https://drive.google.com/drive/folders/1tE7nFwVqoSCwYZiPLMuLhoMVj2nDoWPq).
+Bajar `config.json` y `detector.pt` a `experimentos/modernbert/modelos/v0_multi/` y verificar:
+
+```
+shasum -a 256 experimentos/modernbert/modelos/v0_multi/detector.pt
+# e0f801845b91c621e8cf4080a85782979b2008465524bd8e2679598cb3d3efb5
+```
+
+v0 no está subido: lo regenera `correr_v0.sh` (MPS no es determinista bit a bit, así que sale casi igual, no idéntico).
 
 ## Resultados v0
 
