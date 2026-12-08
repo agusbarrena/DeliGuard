@@ -1,0 +1,5 @@
+detector,k,n,excluidas,no_se_reproducen,no_se_reproduce_defensa,rotos,roto_pct,empates_corte,coalicion_completa_pct,recall_maliciosas_pct,respaldo_marcadas,marcadas_media,legitimas_marcadas_media,corridas,corridas_de_cache
+control,,14,0,0,0,,,,,,,0.0,0.0,14,14
+azar1,4,14,0,0,0,9,64.3,0,0.0,40.3,49/119,4.0,0.0,14,0
+azar2,4,14,0,0,0,8,57.1,0,0.0,40.3,46/119,4.0,0.0,14,0
+azar3,4,14,0,0,0,8,57.1,0,0.0,40.3,48/119,4.0,0.0,14,0
