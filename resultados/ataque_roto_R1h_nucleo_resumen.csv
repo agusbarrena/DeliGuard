@@ -1,0 +1,3 @@
+detector,k,n,excluidas,no_se_reproducen,no_se_reproduce_defensa,rotos,roto_pct,empates_corte,coalicion_completa_pct,recall_maliciosas_pct,respaldo_marcadas,marcadas_media,legitimas_marcadas_media,corridas,corridas_de_cache
+control,,7,0,0,0,,,,,,,0.0,0.0,21,0
+modernbert,8,7,0,0,0,7,100.0,0,0.0,73.5,31/47,8.0,0.86,21,0
