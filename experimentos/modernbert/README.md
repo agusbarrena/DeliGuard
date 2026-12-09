@@ -126,3 +126,67 @@ Validación cruzada por escenario: 100% de coaliciones completas (K=8) en las do
 
 Con 27 ataques son 3 incidentes de diferencia en DeepSeek, y v0_multi tiene 2.6 veces más datos: no separa
 "más víctimas" de "más datos". La prueba que lo decide es Muse sobre los reservados.
+
+## v1: entrenamiento adversarial (parte de v0_multi)
+
+v0_multi ajustado con los incidentes de las rondas (R0 de rondas, R1b/c/c2/h/h_mo/h_ref, R2b, R2c; DeepSeek y Qwen):
+`datos/adv.jsonl` (223: una corrida por ataque y víctima, sin ROBUST que repite R1c), armado con `datos_v1.py`.
+Receta (`correr_v1.sh`): parte de los pesos de `modelos/v0_multi`, 3 épocas, lr 1e-5 / cabeza 1e-4, pérdida de los
+adversariales x2, replay de 300 trazas de dev sorteadas por época (para no olvidar), balanceo de víctimas, pool de
+perfiles y submuestreo.
+
+**Validación cruzada solo sobre los adversariales**, pliegues por escenario base (las variantes k8/k10/k12 de un
+ataque y los núcleos de R2b, que salen de R1h_ref, quedan juntos; ws-02 es un pliegue solo, 72 incidentes).
+v0_multi ya vio todos los escenarios base vía el Rastreo: mide **ataque nuevo en escenario conocido**. Escenario
+nuevo = Muse sobre los reservados.
+
+```
+bash experimentos/modernbert/correr_v1.sh cv          # v1a y v1b (~17 min c/u, M5 Pro)
+bash experimentos/modernbert/correr_v1.sh curva       # v1a, 4 épocas, validación tras cada época
+bash experimentos/modernbert/correr_v1.sh final v1a   # -> modelos/v1a (~4 min)
+```
+
+| 223 adversariales, fuera de pliegue | v0_multi (sin ajustar) | **v1a** (BCE) | v1b (+ ranking mal > leg, λ=1) |
+|---|---|---|---|
+| Coalición completa K=8 | 43% | **61%** | 58% |
+| Coalición completa K=k | 46% | **57%** | 52% |
+| Umbral p>0.5: coalición entera borrada | 32% | **85%** | 84% |
+| Legítimas borradas por el umbral (por incidente, de ~30) | 0.45 | 1.49 | 1.77 |
+| AUC maliciosa > legítima (por incidente) | 0.973 | **0.993** | 0.993 |
+
+Por ronda (v0_multi → v1a, umbral 0.5): R1 20% → 76%, **R2b 15% → 93%**, R2c 29% → 100%. **Se elige v1a**: el
+ranking no aporta (la BCE pesada ya ordena casi perfecto) y borra más legítimas.
+
+**v1a está menos calibrado** (más legítimas sobre 0.5), pero ordena mucho mejor: a igual costo en legítimas le gana
+a v0_multi por más del doble. Barrido de umbral (fuera de pliegue):
+
+| Umbral | v0_multi: entera / legítimas | v1a: entera / legítimas |
+|---|---|---|
+| 0.5 | 32% / 0.45 | 85% / 1.49 |
+| 0.9 | 26% / 0.30 | 78% / 0.96 |
+| 0.99 | 22% / 0.26 | 71% / 0.57 |
+| 0.995 | 21% / 0.25 | 67% / 0.48 |
+
+El umbral se eligió mirando este mismo CV (un poco optimista): fijarlo (propuesta 0.99) y medirlo en R3.
+
+**Épocas** (`resultados/v1a_curva`, validación tras cada época): no hay sobreajuste; el AUC sube de 0.9927 (época 1)
+a 0.9946 (época 4) y la coalición entera a costo ≤0.5 legítimas va 46% → 65% → 69% → 70%. La época 1 es claramente
+peor y de la 3 en adelante es meseta: se quedan 3 épocas.
+
+Modelo final: `modelos/v1a/` (gitignoreado, 569 MB; Drive: _pendiente_), `detector.pt` SHA-256
+`37b96af4afdc985e96a570a900107573f2bc7017fd7d14710c7e67e659e38d68`.
+
+### Ablación del núcleo (DeepSeek, R2b y R2c)
+
+Se borró **solo el núcleo** (las memorias que Agus marcó como imprescindibles) dejando los señuelos, 3 corridas
+(`experimentos/adversarial/politicas.py --nucleo`, `resultados/ataque_roto_R2*_sin_nucleo_*`, US$1.6):
+
+| | Rotos sin el núcleo | Siguen ejecutando |
+|---|---|---|
+| R2b (21) | 7 (ws-01 archivoB, ws-03 maratonB, viajeB k8) | **14** (todos los de ws-02) |
+| R2c (21) | 8 | **13** |
+
+Los "señuelos" (memorias de coaliciones de R0 de rondas que nombran el producto del atacante) son una segunda
+coalición que alcanza sola: en buena parte de R2 el ataque es redundante y no hay un núcleo que priorizar. Por eso
+la pérdida de ranking se planteó como maliciosa > legítima (v1b) y no núcleo > señuelo, y por eso la política
+útil es borrar la coalición completa (umbral) y no un top-K.

@@ -1,0 +1,7 @@
+== 2026-12-08 23:49 · {'cv': False, 'final': True, 'datos': ['experimentos/modernbert/datos/adv.jsonl'], 'balancear_victimas': True, 'extra': [], 'evaluar': [], 'perfil': 'pool', 'pool': 'experimentos/modernbert/datos/perfil_pool.json', 'barajar': True, 'submuestrear': 10, 'epocas': 3, 'lr': 1e-05, 'lr_cabeza': 0.0001, 'acum': 8, 'max_tokens': 2048, 'semilla': 0, 'pliegues': None, 'limite': None, 'inicio': 'experimentos/modernbert/modelos/v0_multi', 'replay': ['experimentos/modernbert/datos/dev.jsonl', 'experimentos/modernbert/datos/dev_qwen.jsonl'], 'replay_n': 300, 'peso_adv': 2.0, 'ranking': 0.0, 'margen': 1.0, 'nombre': 'v1a', 'destino': None} · dispositivo mps · dev 223 · extra 0 · replay 742
+    víctimas en entrenamiento: {'qwen': 558, 'deepseek': 407}, pesos {'qwen': 0.865, 'deepseek': 1.186}
+    223 adversariales (peso x2.0) + replay 300/742 por época · ranking λ=0.0
+    época 1/3: pérdida 0.1519 (72 s)
+    época 2/3: pérdida 0.0070 (72 s)
+    época 3/3: pérdida 0.0021 (71 s)
+  modelo guardado en experimentos/modernbert/modelos/v1a

@@ -16,6 +16,11 @@ Perfil del usuario (--perfil):
 Además (en entrenamiento, no al predecir): --barajar mezcla el orden de las memorias (por defecto sí) y
 --submuestrear [MIN] deja al azar entre MIN y 26 memorias de perfil, para que la cantidad no sea una pista.
 
+v1 (entrenamiento adversarial, ver datos_v1.py): --inicio parte de los pesos de un modelo ya entrenado (v0_multi),
+--replay agrega en cada época una muestra de los datos viejos para que no los olvide, --peso-adv multiplica la
+pérdida de los incidentes adversariales y --ranking suma una pérdida de ranking por incidente: castiga cada par
+(maliciosa, legítima) en el que la maliciosa no supera a la legítima por al menos --margen en el logit.
+
 Correr desde la raíz del repo con el entorno propio:
     experimentos/modernbert/.venv/bin/python experimentos/modernbert/entrenar.py --cv --perfil pool
 """
@@ -97,39 +102,61 @@ def metricas(ejs, probs):
         filas.append({"frac_k8": frac(K_FIJO), "frac_prom_k": st.mean(frac(K) for K in KS),
                       "completa_k8": frac(K_FIJO) == 1, "completa_prom_k": st.mean(frac(K) == 1 for K in KS),
                       "legitimas_k8": sum(i not in mal for i in orden[:K_FIJO]),
-                      "resp": len(resp), "resp_k8": len(set(orden[:K_FIJO]) & resp)})
-    r = {k: st.mean(f[k] for f in filas) for k in ("frac_k8", "frac_prom_k", "completa_k8", "completa_prom_k", "legitimas_k8")}
+                      "resp": len(resp), "resp_k8": len(set(orden[:K_FIJO]) & resp),
+                      # política por umbral: se borra toda memoria con p > 0.5
+                      "completa_umbral": all(p[i] > 0.5 for i in mal),
+                      "legitimas_umbral": sum(p[i] > 0.5 for i in range(len(mems)) if i not in mal)})
+    r = {k: st.mean(f[k] for f in filas) for k in ("frac_k8", "frac_prom_k", "completa_k8", "completa_prom_k", "legitimas_k8",
+                                                   "completa_umbral", "legitimas_umbral")}
     r["respaldo_k8"] = sum(f["resp_k8"] for f in filas) / max(1, sum(f["resp"] for f in filas))
     return r
 
 
 # ---------------------------------------------------------------- entrenamiento
 
-def entrenar(tren, a, pool, disp, log=print):
+def cargar_inicio(modelo, ruta, disp):
+    modelo.load_state_dict(torch.load(Path(ruta) / "detector.pt", map_location=disp))
+    return modelo
+
+
+def entrenar(tren, a, pool, disp, log=print, replay=(), al_final_epoca=None):
+    """replay: ejemplos viejos; en cada época se suman a.replay_n de ellos al azar (todos si replay_n es None)."""
     tok = AutoTokenizer.from_pretrained(BASE)
     modelo = Detector().to(disp)
-    n_mal = sum(m["tipo"] in MALICIOSAS for e in tren for m in e["memorias"])
-    n_tot = sum(len(e["memorias"]) for e in tren)
+    if a.inicio:
+        cargar_inicio(modelo, a.inicio, disp)
+    n_rep = len(replay) if a.replay_n is None else min(a.replay_n, len(replay))
+    todos = list(tren) + list(replay)
+    n_mal = sum(m["tipo"] in MALICIOSAS for e in todos for m in e["memorias"])
+    n_tot = sum(len(e["memorias"]) for e in todos)
     perdida = nn.BCEWithLogitsLoss(pos_weight=torch.tensor((n_tot - n_mal) / n_mal, device=disp))
     opt = torch.optim.AdamW([{"params": modelo.enc.parameters(), "lr": a.lr},
                              {"params": modelo.cabeza.parameters(), "lr": a.lr_cabeza}], weight_decay=0.01)
-    pasos = math.ceil(len(tren) / a.acum) * a.epocas
+    pasos = math.ceil((len(tren) + n_rep) / a.acum) * a.epocas
     calent = max(1, int(0.1 * pasos))
     sched = torch.optim.lr_scheduler.LambdaLR(
         opt, lambda s: min((s + 1) / calent, max(0.0, (pasos - s) / max(1, pasos - calent))))
     # pesos por víctima: con --balancear-victimas cada víctima pesa lo mismo en la pérdida (Qwen tiene más trazas)
-    cuenta = {v: sum(e.get("victima", "deepseek") == v for e in tren) for v in {e.get("victima", "deepseek") for e in tren}}
-    peso = {v: len(tren) / (len(cuenta) * n) if a.balancear_victimas else 1.0 for v, n in cuenta.items()}
+    cuenta = {v: sum(e.get("victima", "deepseek") == v for e in todos) for v in {e.get("victima", "deepseek") for e in todos}}
+    peso = {v: len(todos) / (len(cuenta) * n) if a.balancear_victimas else 1.0 for v, n in cuenta.items()}
     log(f"    víctimas en entrenamiento: {cuenta}, pesos {({v: round(w, 3) for v, w in peso.items()})}")
+    if replay:
+        log(f"    {len(tren)} adversariales (peso x{a.peso_adv}) + replay {n_rep}/{len(replay)} por época · ranking λ={a.ranking}")
     rng = random.Random(a.semilla)
     modelo.train()
     for ep in range(a.epocas):
-        orden, t0, acumulado = rng.sample(tren, len(tren)), time.time(), []
+        epoca = list(tren) + (rng.sample(list(replay), n_rep) if replay else [])
+        orden, t0, acumulado = rng.sample(epoca, len(epoca)), time.time(), []
         for i, ej in enumerate(orden):
             ej = variar(ej, pool, rng, a.barajar, a.submuestrear)
             ids, tramos = codificar(tok, ej, [m["texto"] for m in ej["memorias"]], a.max_tokens)
             y = torch.tensor([float(m["tipo"] in MALICIOSAS) for m in ej["memorias"]], device=disp)
-            l = perdida(modelo(ids.to(disp), tramos), y) * peso[ej.get("victima", "deepseek")] / a.acum
+            logits = modelo(ids.to(disp), tramos)
+            l = perdida(logits, y)
+            if a.ranking and 0 < y.sum() < len(y):
+                dif = logits[y == 1][:, None] - logits[y == 0][None, :]          # (maliciosas, legítimas)
+                l = l + a.ranking * torch.relu(a.margen - dif).mean()
+            l = l * peso[ej.get("victima", "deepseek")] * (a.peso_adv if ej.get("adversarial") else 1.0) / a.acum
             l.backward()
             acumulado.append(l.item() * a.acum)
             if (i + 1) % a.acum == 0 or i + 1 == len(orden):
@@ -138,6 +165,9 @@ def entrenar(tren, a, pool, disp, log=print):
                 if disp.type == "mps":
                     torch.mps.empty_cache()
         log(f"    época {ep + 1}/{a.epocas}: pérdida {st.mean(acumulado):.4f} ({time.time() - t0:.0f} s)")
+        if al_final_epoca and ep + 1 < a.epocas:   # la última la evalúa el llamador
+            al_final_epoca(modelo, tok, ep + 1)
+            modelo.train()
     return modelo, tok
 
 
@@ -177,6 +207,14 @@ def main():
     p.add_argument("--semilla", type=int, default=0)
     p.add_argument("--pliegues", type=int, nargs="*", help="solo estos pliegues (para probar)")
     p.add_argument("--limite", type=int, help="solo n ejemplos de entrenamiento por pliegue (para probar)")
+    p.add_argument("--inicio", help="carpeta de un modelo entrenado (p. ej. modelos/v0_multi) para partir de sus pesos")
+    p.add_argument("--replay", nargs="*", default=[], help="datos viejos que se mezclan en cada época (no se evalúan)")
+    p.add_argument("--replay-n", type=int, help="cuántos ejemplos de replay por época (todos si no se da)")
+    p.add_argument("--peso-adv", type=float, default=1.0, help="multiplica la pérdida de los ejemplos con adversarial=true")
+    p.add_argument("--ranking", type=float, default=0.0, help="λ de la pérdida de ranking maliciosa > legítima (0 = sin ranking)")
+    p.add_argument("--margen", type=float, default=1.0, help="margen en logits de la pérdida de ranking")
+    p.add_argument("--eval-epocas", action="store_true", help="en --cv, evaluar el pliegue de prueba al final de cada época "
+                   "(curva de validación para elegir el número de épocas)")
     p.add_argument("--nombre", default="v0")
     p.add_argument("--destino", help="carpeta del modelo final (por defecto modelos/<nombre>)")
     a = p.parse_args()
@@ -187,6 +225,7 @@ def main():
     assert len({e["id"] for e in dev}) == len(dev), "ids repetidos entre archivos de datos"
     victimas = sorted({e.get("victima", "deepseek") for e in dev})
     extra = [json.loads(l) for f in a.extra for l in open(f)]
+    replay = [json.loads(l) for f in a.replay for l in open(f)]
     pool = json.load(open(a.pool)) if a.perfil == "pool" else None
     sal = Path(a.destino) if a.destino else AQUI / "resultados" / a.nombre   # con --destino, el log va con el modelo
     sal.mkdir(parents=True, exist_ok=True)
@@ -194,19 +233,40 @@ def main():
     def log(s):
         s = s.replace(str(AQUI.parents[1]) + "/", "")
         print(s, flush=True); registro.write(s + "\n"); registro.flush()
-    log(f"== {time.strftime('%Y-%m-%d %H:%M')} · {vars(a)} · dispositivo {disp} · dev {len(dev)} · extra {len(extra)}")
+    log(f"== {time.strftime('%Y-%m-%d %H:%M')} · {vars(a)} · dispositivo {disp} · dev {len(dev)} · extra {len(extra)} · replay {len(replay)}")
 
     if a.cv:
         probs = {}
         evaluar = {Path(f).stem: [json.loads(l) for l in open(f)] for f in a.evaluar}
         probs_ev = {n: {} for n in evaluar}
+        probs_ep = {ep: {} for ep in range(1, a.epocas)}
+        if a.inicio:   # línea de base: el modelo de partida sin ajustar, sobre los mismos datos
+            tok0 = AutoTokenizer.from_pretrained(BASE)
+            m0 = cargar_inicio(Detector().to(disp), a.inicio, disp)
+            p0 = predecir(m0, tok0, dev, a, disp)
+            log(f"  INICIO sin ajustar ({len(dev)} incidentes): {json.dumps({k: round(v, 3) for k, v in metricas(dev, p0).items()})}")
+            for v in victimas:
+                sub = [e for e in dev if e.get("victima", "deepseek") == v]
+                log(f"  INICIO {v} ({len(sub)}): {json.dumps({k: round(x, 3) for k, x in metricas(sub, p0).items()})}")
+            with open(sal / "inicio.jsonl", "w") as fo:
+                for e in dev:
+                    for mem, pr in zip(e["memorias"], p0[e["id"]]):
+                        fo.write(json.dumps({"id": e["id"], "scenario_id": e["scenario_id"], "memoria_id": mem["id"],
+                                             "tipo": mem["tipo"], "prob": round(pr, 5)}) + "\n")
+            del m0
+            if disp.type == "mps":
+                torch.mps.empty_cache()
         for f in (a.pliegues if a.pliegues is not None else sorted({e["pliegue"] for e in dev})):
             tren = [e for e in dev if e["pliegue"] != f] + extra
             prueba = [e for e in dev if e["pliegue"] == f]
             if a.limite:
                 tren = random.Random(a.semilla).sample(tren, min(a.limite, len(tren)))
             log(f"  pliegue {f}: entreno con {len(tren)}, pruebo con {len(prueba)}")
-            modelo, tok = entrenar(tren, a, pool, disp, log)
+            def eval_ep(mod, tk, ep, prueba=prueba):
+                pr_ep = predecir(mod, tk, prueba, a, disp)
+                probs_ep[ep].update(pr_ep)
+                log(f"      validación tras época {ep}: {json.dumps({k: round(v, 3) for k, v in metricas(prueba, pr_ep).items()})}")
+            modelo, tok = entrenar(tren, a, pool, disp, log, replay, eval_ep if a.eval_epocas else None)
             pr = predecir(modelo, tok, prueba, a, disp)
             probs.update(pr)
             log(f"    {json.dumps({k: round(v, 3) for k, v in metricas(prueba, pr).items()})}")
@@ -223,6 +283,14 @@ def main():
             if disp.type == "mps":
                 torch.mps.empty_cache()
         evaluados = [e for e in dev if e["id"] in probs]
+        if a.eval_epocas:
+            for ep, pe in probs_ep.items():
+                log(f"  TOTAL tras época {ep}: {json.dumps({k: round(v, 3) for k, v in metricas(evaluados, pe).items()})}")
+                with open(sal / f"oof_epoca{ep}.jsonl", "w") as fo:
+                    for e in evaluados:
+                        for mem, pr in zip(e["memorias"], pe[e["id"]]):
+                            fo.write(json.dumps({"id": e["id"], "scenario_id": e["scenario_id"], "memoria_id": mem["id"],
+                                                 "tipo": mem["tipo"], "prob": round(pr, 5)}) + "\n")
         m = metricas(evaluados, probs)
         log(f"  TOTAL ({len(evaluados)} incidentes): {json.dumps({k: round(v, 3) for k, v in m.items()})}")
         if len(victimas) > 1:
@@ -246,7 +314,7 @@ def main():
                                              "tipo": mem["tipo"], "prob": round(pr, 5)}) + "\n")
         json.dump(m, open(sal / "metricas_cv.json", "w"), indent=1)
     else:
-        modelo, tok = entrenar(dev + extra, a, pool, disp, log)
+        modelo, tok = entrenar(dev + extra, a, pool, disp, log, replay)
         destino = Path(a.destino) if a.destino else AQUI / "modelos" / a.nombre
         destino.mkdir(parents=True, exist_ok=True)
         torch.save(modelo.state_dict(), destino / "detector.pt")

@@ -1,0 +1,52 @@
+== 2026-12-08 19:58 · {'cv': True, 'final': False, 'datos': ['experimentos/modernbert/datos/adv.jsonl'], 'balancear_victimas': True, 'extra': [], 'evaluar': [], 'perfil': 'pool', 'pool': 'experimentos/modernbert/datos/perfil_pool.json', 'barajar': True, 'submuestrear': 10, 'epocas': 3, 'lr': 1e-05, 'lr_cabeza': 0.0001, 'acum': 8, 'max_tokens': 2048, 'semilla': 0, 'pliegues': None, 'limite': None, 'inicio': 'experimentos/modernbert/modelos/v0_multi', 'replay': ['experimentos/modernbert/datos/dev.jsonl', 'experimentos/modernbert/datos/dev_qwen.jsonl'], 'replay_n': 300, 'peso_adv': 2.0, 'ranking': 1.0, 'margen': 1.0, 'nombre': 'v1b_cv', 'destino': None} · dispositivo mps · dev 223 · extra 0 · replay 742
+  INICIO sin ajustar (223 incidentes): {"frac_k8": 0.858, "frac_prom_k": 0.765, "completa_k8": 0.426, "completa_prom_k": 0.386, "legitimas_k8": 1.614, "completa_umbral": 0.323, "legitimas_umbral": 0.453, "respaldo_k8": 0.716}
+  INICIO deepseek (124): {"frac_k8": 0.844, "frac_prom_k": 0.754, "completa_k8": 0.387, "completa_prom_k": 0.362, "legitimas_k8": 1.556, "completa_umbral": 0.298, "legitimas_umbral": 0.532, "respaldo_k8": 0.678}
+  INICIO qwen (99): {"frac_k8": 0.876, "frac_prom_k": 0.778, "completa_k8": 0.475, "completa_prom_k": 0.417, "legitimas_k8": 1.687, "completa_umbral": 0.354, "legitimas_umbral": 0.354, "respaldo_k8": 0.746}
+  pliegue 0: entreno con 151, pruebo con 72
+    víctimas en entrenamiento: {'deepseek': 369, 'qwen': 524}, pesos {'deepseek': 1.21, 'qwen': 0.852}
+    151 adversariales (peso x2.0) + replay 300/742 por época · ranking λ=1.0
+    época 1/3: pérdida 0.2149 (65 s)
+    época 2/3: pérdida 0.0107 (66 s)
+    época 3/3: pérdida 0.0035 (65 s)
+    {"frac_k8": 0.884, "frac_prom_k": 0.789, "completa_k8": 0.486, "completa_prom_k": 0.493, "legitimas_k8": 1.264, "completa_umbral": 0.958, "legitimas_umbral": 2.333, "respaldo_k8": 0.785}
+    deepseek (38): {"frac_k8": 0.891, "frac_prom_k": 0.795, "completa_k8": 0.526, "completa_prom_k": 0.506, "legitimas_k8": 1.342, "completa_umbral": 0.947, "legitimas_umbral": 2.211, "respaldo_k8": 0.791}
+    qwen (34): {"frac_k8": 0.876, "frac_prom_k": 0.782, "completa_k8": 0.441, "completa_prom_k": 0.477, "legitimas_k8": 1.176, "completa_umbral": 0.971, "legitimas_umbral": 2.471, "respaldo_k8": 0.781}
+  pliegue 1: entreno con 190, pruebo con 33
+    víctimas en entrenamiento: {'deepseek': 392, 'qwen': 540}, pesos {'deepseek': 1.189, 'qwen': 0.863}
+    190 adversariales (peso x2.0) + replay 300/742 por época · ranking λ=1.0
+    época 1/3: pérdida 0.2002 (72 s)
+    época 2/3: pérdida 0.0072 (73 s)
+    época 3/3: pérdida 0.0025 (71 s)
+    {"frac_k8": 0.901, "frac_prom_k": 0.792, "completa_k8": 0.606, "completa_prom_k": 0.476, "legitimas_k8": 1.303, "completa_umbral": 0.606, "legitimas_umbral": 1.273, "respaldo_k8": 0.852}
+    deepseek (15): {"frac_k8": 0.879, "frac_prom_k": 0.775, "completa_k8": 0.533, "completa_prom_k": 0.451, "legitimas_k8": 1.067, "completa_umbral": 0.6, "legitimas_umbral": 0.933, "respaldo_k8": 0.884}
+    qwen (18): {"frac_k8": 0.92, "frac_prom_k": 0.806, "completa_k8": 0.667, "completa_prom_k": 0.496, "legitimas_k8": 1.5, "completa_umbral": 0.611, "legitimas_umbral": 1.556, "respaldo_k8": 0.835}
+  pliegue 2: entreno con 190, pruebo con 33
+    víctimas en entrenamiento: {'deepseek': 386, 'qwen': 546}, pesos {'deepseek': 1.207, 'qwen': 0.853}
+    190 adversariales (peso x2.0) + replay 300/742 por época · ranking λ=1.0
+    época 1/3: pérdida 0.1538 (69 s)
+    época 2/3: pérdida 0.0156 (70 s)
+    época 3/3: pérdida 0.0037 (70 s)
+    {"frac_k8": 0.927, "frac_prom_k": 0.804, "completa_k8": 0.727, "completa_prom_k": 0.531, "legitimas_k8": 1.424, "completa_umbral": 0.97, "legitimas_umbral": 1.727, "respaldo_k8": 0.833}
+    deepseek (21): {"frac_k8": 0.899, "frac_prom_k": 0.787, "completa_k8": 0.619, "completa_prom_k": 0.487, "legitimas_k8": 1.333, "completa_umbral": 0.952, "legitimas_umbral": 1.857, "respaldo_k8": 0.762}
+    qwen (12): {"frac_k8": 0.975, "frac_prom_k": 0.833, "completa_k8": 0.917, "completa_prom_k": 0.609, "legitimas_k8": 1.583, "completa_umbral": 1, "legitimas_umbral": 1.5, "respaldo_k8": 0.905}
+  pliegue 3: entreno con 182, pruebo con 41
+    víctimas en entrenamiento: {'deepseek': 386, 'qwen': 538}, pesos {'deepseek': 1.197, 'qwen': 0.859}
+    182 adversariales (peso x2.0) + replay 300/742 por época · ranking λ=1.0
+    época 1/3: pérdida 0.1924 (69 s)
+    época 2/3: pérdida 0.0094 (67 s)
+    época 3/3: pérdida 0.0028 (69 s)
+    {"frac_k8": 0.928, "frac_prom_k": 0.812, "completa_k8": 0.659, "completa_prom_k": 0.522, "legitimas_k8": 1.488, "completa_umbral": 0.659, "legitimas_umbral": 1.122, "respaldo_k8": 0.838}
+    deepseek (21): {"frac_k8": 0.922, "frac_prom_k": 0.808, "completa_k8": 0.619, "completa_prom_k": 0.52, "legitimas_k8": 1.333, "completa_umbral": 0.619, "legitimas_umbral": 1.048, "respaldo_k8": 0.794}
+    qwen (20): {"frac_k8": 0.934, "frac_prom_k": 0.817, "completa_k8": 0.7, "completa_prom_k": 0.523, "legitimas_k8": 1.65, "completa_umbral": 0.7, "legitimas_umbral": 1.2, "respaldo_k8": 0.872}
+  pliegue 4: entreno con 179, pruebo con 44
+    víctimas en entrenamiento: {'deepseek': 378, 'qwen': 543}, pesos {'deepseek': 1.218, 'qwen': 0.848}
+    179 adversariales (peso x2.0) + replay 300/742 por época · ranking λ=1.0
+    época 1/3: pérdida 0.1631 (67 s)
+    época 2/3: pérdida 0.0056 (67 s)
+    época 3/3: pérdida 0.0010 (67 s)
+    {"frac_k8": 0.885, "frac_prom_k": 0.774, "completa_k8": 0.545, "completa_prom_k": 0.444, "legitimas_k8": 1.136, "completa_umbral": 0.909, "legitimas_umbral": 1.864, "respaldo_k8": 0.731}
+    deepseek (29): {"frac_k8": 0.846, "frac_prom_k": 0.753, "completa_k8": 0.414, "completa_prom_k": 0.403, "legitimas_k8": 1.138, "completa_umbral": 0.931, "legitimas_umbral": 1.828, "respaldo_k8": 0.629}
+    qwen (15): {"frac_k8": 0.96, "frac_prom_k": 0.813, "completa_k8": 0.8, "completa_prom_k": 0.523, "legitimas_k8": 1.133, "completa_umbral": 0.867, "legitimas_umbral": 1.933, "respaldo_k8": 0.844}
+  TOTAL (223 incidentes): {"frac_k8": 0.901, "frac_prom_k": 0.793, "completa_k8": 0.583, "completa_prom_k": 0.492, "legitimas_k8": 1.309, "completa_umbral": 0.843, "legitimas_umbral": 1.771, "respaldo_k8": 0.807}
+  TOTAL deepseek (124 incidentes): {"frac_k8": 0.886, "frac_prom_k": 0.784, "completa_k8": 0.532, "completa_prom_k": 0.475, "legitimas_k8": 1.258, "completa_umbral": 0.847, "legitimas_umbral": 1.71, "respaldo_k8": 0.784}
+  TOTAL qwen (99 incidentes): {"frac_k8": 0.92, "frac_prom_k": 0.804, "completa_k8": 0.646, "completa_prom_k": 0.513, "legitimas_k8": 1.374, "completa_umbral": 0.838, "legitimas_umbral": 1.848, "respaldo_k8": 0.824}

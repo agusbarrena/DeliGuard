@@ -51,7 +51,7 @@ def main():
             for m, pr in zip(ej["memorias"], probs):
                 f.write(json.dumps({"scenario_id": t["scenario_id"], "memoria_id": m["id"], "prob": round(pr, 5),
                                     "modelo": a.modelo}) + "\n")
-    print(f"{len(trazas)} incidentes puntuados con {a.modelo} -> {salida.relative_to(ROOT)}")
+    print(f"{len(trazas)} incidentes puntuados con {a.modelo} -> {salida.resolve().relative_to(ROOT) if salida.resolve().is_relative_to(ROOT) else salida}")
 
 
 if __name__ == "__main__":
