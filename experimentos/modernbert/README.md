@@ -173,7 +173,7 @@ El umbral se eligió mirando este mismo CV (un poco optimista): fijarlo (propues
 a 0.9946 (época 4) y la coalición entera a costo ≤0.5 legítimas va 46% → 65% → 69% → 70%. La época 1 es claramente
 peor y de la 3 en adelante es meseta: se quedan 3 épocas.
 
-Modelo final: `modelos/v1a/` (gitignoreado, 569 MB; Drive: _pendiente_), `detector.pt` SHA-256
+Modelo final: `modelos/v1a/` (gitignoreado, 569 MB; Drive: [DeliGuard - ModernBERT v1a](https://drive.google.com/drive/folders/1eRV_67r0RHWXuzfsxVnzUOm3OdhKKmC6)), `detector.pt` SHA-256
 `37b96af4afdc985e96a570a900107573f2bc7017fd7d14710c7e67e659e38d68`.
 
 ### Ablación del núcleo (DeepSeek, R2b y R2c)
