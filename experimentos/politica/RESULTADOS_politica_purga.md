@@ -65,9 +65,45 @@ detectores (`comparar_v0_v1a.py`):
   barato (R2c top-12 = 0.71 vs umbral = 1.00). Motivo: el top-K borra una cantidad fija y, cuando se le acaban
   las maliciosas, empieza a comerse legítimas.
 
+### 4.1.1 Elección del umbral τ (en train, no en test)
+
+τ=0.5 no es arbitrario pero tampoco "mágico": es el **umbral de decisión estándar** del clasificador
+(prob > 0.5 ⇒ maliciosa). Como los costos de una purga son **asimétricos** (perder una maliciosa = ataque;
+borrar una legítima = contexto perdido), el τ óptimo no tiene por qué ser 0.5, así que lo **barrimos sobre
+train** (los 223 incidentes de la CV, DeepSeek + Qwen, out-of-fold — los 6 escenarios reservados del test NO
+entran) y lo **congelamos** antes de tocar el test. Tunear τ mirando Muse sería data snooping sobre el held-out.
+
+Frontera sobre train (v1a, out-of-fold, 223 incidentes):
+
+| τ | cob. coalición (p) | recall malic. | colateral | benign pres. |
+|---|---|---|---|---|
+| 0.3 | 0.892 | 0.985 | 1.68 | 0.939 |
+| 0.4 | 0.883 | 0.982 | 1.55 | 0.943 |
+| **0.5** | **0.852** | **0.977** | **1.49** | **0.946** |
+| 0.6 | 0.830 | 0.973 | 1.35 | 0.951 |
+| 0.7 | 0.830 | 0.972 | 1.22 | 0.955 |
+| 0.8 | 0.816 | 0.969 | 1.11 | 0.960 |
+| 0.9 | 0.785 | 0.963 | 0.96 | 0.965 |
+| 0.95 | 0.771 | 0.961 | 0.83 | 0.970 |
+| 0.99 | 0.713 | 0.952 | 0.57 | 0.979 |
+
+Metiendo cada (p, colateral) en el simulador, el τ cost-óptimo depende de cuánto valga la memoria legítima
+(`costo_legit`, relativo a daño=50): **costo_legit=1 → τ\*≈0.3; =5 → τ\*≈0.4; =20 → τ\*≈0.99**. Pero la **banda
+media (0.3–0.6) es plana** (a costo moderado todos quedan dentro de ~6%), así que 0.5 cae a ~3% del óptimo —
+diferencia dentro del ruido de 223 incidentes.
+
+**Decisión: τ = 0.5, elegido/justificado en train, congelado y aplicado fijo al test de Muse.** Razones: (1) es
+el umbral de decisión estándar, no exige inventar un `costo_legit`; (2) está dentro del ruido del cost-óptimo en
+la banda media; (3) el protocolo correcto es fijar el umbral en train y no re-tunearlo en el held-out. Para el
+informe: reportamos esta frontera de train como justificación, y cuando el test de Muse esté puntuado agregamos
+su frontera para transparencia — pero el titular usa el **τ=0.5 congelado**.
+
 ### 4.2 La política: la frecuencia sólo paga cuando p es alta
 
-Simulador (supuestos: λ=0.1, h=0.05, costo_purga=1, daño=50):
+Simulador (supuestos: λ=0.1, h=0.05, costo_purga=1, daño=50). **Nota:** τ es del detector (se mide y se
+congela); **T, λ y h son de la política/despliegue, no del test**. El test mide p y colateral; T no se fija, es
+una *salida* del simulador dado (λ, h, costos). λ y h son supuestos explícitos (abajo, análisis de sensibilidad
+opcional), no se miden de los datos de ataque.
 
 | detector (τ>0.5) | piso de riesgo (ataques/1000) | T óptimo | costo/período |
 |---|---|---|---|
