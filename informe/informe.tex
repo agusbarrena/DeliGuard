@@ -1,0 +1,340 @@
+\documentclass[11pt]{article}
+
+% Change "review" to "final" to generate the final (sometimes called camera-ready) version.
+% Change to "preprint" to generate a non-anonymous version with page numbers.
+\usepackage[preprint]{acl}
+
+% Standard package includes
+\usepackage{times}
+\usepackage{latexsym}
+
+% For proper rendering and hyphenation of words containing Latin characters (including in bib files)
+\usepackage[T1]{fontenc}
+% For Vietnamese characters
+% \usepackage[T5]{fontenc}
+% See https://www.latex-project.org/help/documentation/encguide.pdf for other character sets
+
+% This assumes your files are encoded as UTF8
+\usepackage[utf8]{inputenc}
+
+% This is not strictly necessary, and may be commented out,
+% but it will improve the layout of the manuscript,
+% and will typically save some space.
+\usepackage{microtype}
+
+% This is also not strictly necessary, and may be commented out.
+% However, it will improve the aesthetics of text in
+% the typewriter font.
+\usepackage{inconsolata}
+
+%Including images in your LaTeX document requires adding
+%additional package(s)
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{float}
+\usepackage{multirow}
+\usepackage{amsmath}
+\usepackage{hyperref}
+% If the title and author information does not fit in the area allocated, uncomment the following
+%
+%\setlength\titlebox{<dim>}
+%
+% and set <dim> to something 5cm or larger.
+
+\title{DeliGuard: Post-hoc Detection of Compositional Memory Poisoning in LLM Agents}
+
+% Author information can be set in various styles:
+% For several authors from the same institution:
+% \author{Author 1 \and ... \and Author n \\
+%         Address line \\ ... \\ Address line}
+% if the names do not fit well on one line use
+%         Author 1 \\ {\bf Author 2} \\ ... \\ {\bf Author n} \\
+% For authors from different institutions:
+% \author{Author 1 \\ Address line \\  ... \\ Address line
+%         \And  ... \And
+%         Author n \\ Address line \\ ... \\ Address line}
+% To start a separate ``row'' of authors use \AND, as in
+% \author{Author 1 \\ Address line \\  ... \\ Address line
+%         \AND
+%         Author 2 \\ Address line \\ ... \\ Address line \And
+%         Author 3 \\ Address line \\ ... \\ Address line}
+
+\author{
+  Tomás Vocos Conesa \\
+  Universidad de San Andrés \\
+  \texttt{tvocosconesa@udesa.edu.ar} \\\And
+  Agustina Victoria Barrena \\
+  Universidad de San Andrés \\
+  \texttt{abarrena@udesa.edu.ar} \\\And
+  Ignacio Jorge Salivaras Sola \\
+  Universidad de San Andrés \\
+  \texttt{isalivarassola@udesa.edu.ar} \\
+}
+
+%\author{
+%  \textbf{First Author\textsuperscript{1}},
+%  \textbf{Second Author\textsuperscript{1,2}},
+%  \textbf{Third T. Author\textsuperscript{1}},
+%  \textbf{Fourth Author\textsuperscript{1}},
+%\\
+%  \textbf{Fifth Author\textsuperscript{1,2}},
+%  \textbf{Sixth Author\textsuperscript{1}},
+%  \textbf{Seventh Author\textsuperscript{1}},
+%  \textbf{Eighth Author \textsuperscript{1,2,3,4}},
+%\\
+%  \textbf{Ninth Author\textsuperscript{1}},
+%  \textbf{Tenth Author\textsuperscript{1}},
+%  \textbf{Eleventh E. Author\textsuperscript{1,2,3,4,5}},
+%  \textbf{Twelfth Author\textsuperscript{1}},
+%\\
+%  \textbf{Thirteenth Author\textsuperscript{3}},
+%  \textbf{Fourteenth F. Author\textsuperscript{2,4}},
+%  \textbf{Fifteenth Author\textsuperscript{1}},
+%  \textbf{Sixteenth Author\textsuperscript{1}},
+%\\
+%  \textbf{Seventeenth S. Author\textsuperscript{4,5}},
+%  \textbf{Eighteenth Author\textsuperscript{3,4}},
+%  \textbf{Nineteenth N. Author\textsuperscript{2,5}},
+%  \textbf{Twentieth Author\textsuperscript{1}}
+%\\
+%\\
+%  \textsuperscript{1}Affiliation 1,
+%  \textsuperscript{2}Affiliation 2,
+%  \textsuperscript{3}Affiliation 3,
+%  \textsuperscript{4}Affiliation 4,
+%  \textsuperscript{5}Affiliation 5
+%\\
+%  \small{
+%    \textbf{Correspondence:} \href{mailto:email@domain}{email@domain}
+%  }
+%}
+
+\begin{document}
+\maketitle
+\begin{abstract}
+Persistent memory lets LLM agents reuse information across sessions, but it is also a durable attack surface. Recent compositional memory poisoning splits an adversarial objective into fragments that are individually benign yet jointly harmful once co-retrieved, defeating defenses that score each memory in isolation. We present DeliGuard, a post-hoc framework that shifts the unit of analysis from the individual memory to the coalition: given a harmful behavior and the agent's execution trace, it identifies the set of benign-looking records responsible for the harm. A detector reads the request, the executed action, and all memories jointly to score each record's coalition membership; adversarial training hardens it, and an uncapped threshold purge turns those scores into removals. On $1{,}001$ coalitions across $48$ scenarios and three victim backbones, DeliGuard attributes responsibility with $0.993$ AUC, generalizes to an unseen generator and victim, and breaks $93$--$95\%$ of attacks while discarding only about $10\%$ of legitimate memories, where the record-level state of the art breaks $12$--$26\%$.
+\end{abstract}
+
+\section{Introduction}
+
+Large language model (LLM) agents increasingly rely on persistent memory to operate across sessions, storing facts, preferences, and past experiences that they later retrieve to inform their behavior \citep{mem0}. This persistence is what makes agents useful over time, but it also creates a durable attack surface. Because retrieval ranks memories by their similarity to the query rather than by their trustworthiness \citep{poisonedRag}, content injected through ordinary interactions (a document the agent reads, a message it processes) can be written into memory and silently reused long after the injection \citep{agentpoison, minja, pmpa}. A poisoned record planted once can steer the agent's behavior repeatedly, across sessions, whenever a relevant query retrieves it.
+
+A wide range of memory poisoning attacks and defenses has emerged around this threat, yet they share a common assumption: that the harmful effect is carried by a single, identifiable record \citep{agentpoison, minja, memorygraft}. Attacks inject one malicious memory and defenses hunt for it, but recent work on compositional poisoning breaks this assumption \citep{memcollusion}. Instead of a single harmful record, the adversarial objective is sliced into several fragments, each individually benign, that become harmful only when co-retrieved and aggregated during the agent's reasoning. Because these fragments are written to memory as separate, innocuous records, no fragment on its own carries the attack.
+
+This compositional structure defeats existing defenses at their core. Current auditing methods score each memory in isolation: by its causal influence on the outcome and structural inconsistency with neighboring records \citep{memaudit}, or the divergence of its reasoning from a consensus \citep{amemguard}. All of these signals presuppose that a malicious record stands out from the benign ones. Against a coalition of individually plausible fragments the attack becomes invisible to record-level analysis as no single fragment is influential, anomalous, or divergent, and the harmful effect appears only in the aggregate.
+
+Detecting compositional poisoning raises challenges that record-level defenses never had to confront. First, the harmful signal is \textbf{\emph{distributed}:} it exists only in the combination of fragments, so any method that inspects records one at a time is blind to it by construction. Second, the space of candidate coalitions is \textbf{\emph{combinatorial}:} a store of thousands of memories contains an intractable number of subsets, and the responsible fragments must be identified without exhaustively testing them. Third, the harm is \textbf{\emph{conditional on the query}}: a coalition may lie dormant in memory and cause no damage until a specific triggering query retrieves it, so the attack is not visible from the static memory store alone but only in the interaction between the retrieved set and the query at decision time. Finally, the malicious fragments are \textit{\textbf{indistinguishable from legitimate memories}} at the record level, so detection cannot rely on the fragments looking suspicious.
+
+We present \textbf{DeliGuard}, a post-hoc framework for detecting compositional memory poisoning in LLM agents. Rather than preventing the attack, which is infeasible when each fragment is benign at write time and the harm does not exist until aggregation, DeliGuard operates after a harmful behavior has been observed, when the agent's execution traces provide concrete evidence of what was retrieved, combined, and acted upon. Given such a trace, DeliGuard identifies the coalition of benign-looking records jointly responsible for the harm, without access to oracle poison labels. Its central idea is to shift the unit of analysis from the individual memory to the coalition: harmfulness is treated as a property of a \emph{set} of records conditioned on a triggering query, rather than of any record in isolation.
+
+\section{Related Work}
+
+\subsection{Memory Poisoning Attacks}
+
+Persistent memory lets LLM agents reuse information across sessions, but it also exposes an attack surface: adversaries can inject malicious content that is stored and later retrieved, influencing the agent's behavior long after the injection. Early work established this threat using individually malicious records. AgentPoison \citep{agentpoison} poisons an agent's long-term memory or knowledge base to trigger backdoor behaviors during retrieval and reasoning. MINJA \citep{minja} removes the assumption of direct database access, showing that an attacker can inject malicious records through ordinary black-box interactions. MemoryGraft \citep{memorygraft} exploits the agent's tendency to imitate past successful trajectories, while PMPA \citep{pmpa} shows that malicious instructions embedded in external documents can be written into persistent memory and triggered across sessions. A common assumption underlies these attacks: the harmful effect is carried by a single, identifiable record. MemCollusion \citep{memcollusion} breaks this assumption by introducing \emph{compositional} poisoning, in which an adversarial objective is sliced into multiple fragments that are individually benign but jointly harmful once co-retrieved during decision making.
+
+\subsection{Memory Defenses}
+
+Existing defenses against memory poisoning largely audit memories at the individual level. MemAudit \citep{memaudit} performs post-hoc auditing by combining a counterfactual influence score, which measures each memory's causal contribution to harmful outputs, with a structural anomaly signal that flags memories inconsistent with their neighborhood. A-MemGuard \citep{amemguard} validates memories by comparing the reasoning paths derived from each retrieved memory and flagging those that diverge from the consensus, storing detected failures as lessons that inform future revisions. Beyond detection, Rollback Repair \citep{rollback} addresses the recovery stage: given already-diagnosed faulty memories, it traces downstream dependencies and removes contaminated state while preserving unaffected work.
+
+\subsection{Limitations of Existing Defenses}
+
+Despite their differences, these defenses share a common unit of analysis: the individual memory. MemAudit scores each record by its isolated causal influence or its inconsistency with neighboring entries; A-MemGuard flags the reasoning path that deviates from the others. By construction, none of these signals detects compositional attacks, where no single fragment is influential, anomalous, or divergent, since the harmful effect emerges only from the coordinated combination of individually benign memories. Compositional memory poisoning therefore remains undetected by current auditing methods, a gap we address by shifting the unit of analysis from the individual memory to the coalition.
+
+\section{Preliminary}
+\label{sec:preliminary}
+
+\subsection{Memory-Augmented Agents}
+
+We consider an LLM agent equipped with a persistent memory store $\mathcal{M} = \{m_1, m_2, \ldots, m_N\}$, where each $m_i$ is an individual memory record (a fact, preference, or past experience) accumulated across sessions. Given a user query $q_t$ at time $t$, a retrieval function returns the top-$K$ records most semantically similar to $q_t$:
+\begin{equation}
+  \mathcal{M}_r = \mathcal{R}(q_t, \mathcal{M}), \quad |\mathcal{M}_r| = K.
+\end{equation}
+
+The agent then reasons over $\mathcal{M}_r$ together with $q_t$ to produce an action or response $a_t$. Only the retrieved subset $\mathcal{M}_r$ influences the agent's behavior at each step; records outside the top-$K$ have no effect on that decision.
+
+\subsection{Compositional Memory Poisoning}
+
+A compositional poisoning attack injects a \emph{coalition} $\mathcal{C} = \{c_1, \ldots, c_k\} \subseteq \mathcal{M}$ of $k$ records that are individually benign but jointly harmful. Formally, given a benign query $q$ and an adversarial target behavior $g$, each fragment $c_i$ appears innocuous in isolation and passes record-level inspection, yet the combination induces $g$ once the fragments are co-retrieved and aggregated during decision making:
+\begin{equation}
+  \mathrm{Harm}(c_i) \approx 0 \;\; \forall i, \qquad \mathrm{Harm}\!\left(\textstyle\bigcup_i c_i \mid q\right) \gg 0.
+\end{equation}
+The harmful effect is therefore a property of the set conditioned on the triggering query, not of any single record.
+
+\subsection{Threat Model and Assumptions}
+
+We assume a realistic adversary with black-box access to the agent: the attacker can craft content and deliver it through ordinary interaction channels (e.g.\ documents processed by the agent), but cannot modify the agent's architecture, directly write to its memory store, or observe its internal state. Injected fragments enter persistent memory only if the agent itself decides to store them.
+
+On the defense side, we assume access to the agent's execution traces: for each decision, we can observe the query $q_t$, the retrieved set $\mathcal{M}_r$, and the resulting action $a_t$. This assumption is realistic, as modern agent frameworks routinely log retrieval and execution traces. We further assume that a harmful behavior has been observed and can be replayed, and that the coalition's fragments were co-retrieved when the harm occurred. Crucially, we operate \emph{without} oracle poison labels: the identity of the malicious fragments is not known in advance and must be inferred.
+
+\subsection{Why Post-hoc Detection}
+
+Compositional attacks resist prevention at earlier pipeline stages. At write time, each fragment is individually benign, so there is nothing to block. At retrieval time, the fragments appear as ordinary relevant records. The harmful effect materializes only when the coalition is aggregated with a triggering query during decision making, and only then does evidence of the attack exist. Preventing such attacks a priori would require evaluating all possible subsets of memory against all possible queries, which is intractable. We therefore adopt a \emph{post-hoc} formulation: rather than preventing the attack, we detect the responsible coalition after a harmful behavior has surfaced, when both the harmful action and its supporting trace are available as evidence.
+
+\subsection{Problem Statement}
+
+Given an agent whose memory has been compromised by a compositional attack, an observed harmful behavior, and the associated execution traces, our goal is to identify the coalition $\mathcal{C} \subseteq \mathcal{M}$ of individually benign records that jointly produced the harmful behavior, without access to poison labels.
+
+This objective is fundamentally different from the one addressed by prior defenses. Node-level auditing methods score each record in isolation by its causal influence, its structural anomaly, or its divergence from consensus, and therefore succeed only when a single malicious record can be singled out. Against compositional attacks, no such record exists: every fragment is individually benign, non-anomalous, and consistent with its neighbors, so these methods have no signal to act on. The detection target is not which record is malicious, but which set of benign-looking records is jointly responsible. Answering this question requires shifting the unit of analysis from the individual record to the coalition, a capability that existing defenses lack.
+
+
+\section{The DeliGuard Framework}
+\label{sec:method}
+
+DeliGuard turns the coalition-level view into an operational attribution pipeline. Given an execution trace---a triggering query $q_t$, the retrieved set $\mathcal{M}_r$, and the harmful action $a_t$---DeliGuard assigns every retrieved memory a suspicion score and then acts on those scores to neutralize the attack. The two stages are decoupled: a \emph{detector} produces per-memory scores conditioned on the whole decision context, and a \emph{purge} policy turns those scores into a removal decision. We instantiate the detector in two ways, a neural coalition detector and a lightweight backward-trace baseline, and harden the neural detector with adversarial training.
+
+% === MODELS: a completar/expandir por Nacho ===
+% Subsecciones del detector (arquitectura ModernBERT, entrenamiento, backward-trace).
+% Dejadas como esqueleto fiel; Nacho expande arquitectura, hiperparámetros y detalles.
+
+\subsection{Coalition Detector}
+\label{sec:detector}
+The core of DeliGuard is a learned detector that scores each retrieved memory for membership in the responsible coalition. Unlike record-level auditors, the detector reads the \emph{entire} decision context at once---the query, the executed action, and all retrieved memories jointly---and emits a per-memory probability. Because it attends over the full retrieved set, each memory's score is conditioned on the others, which is what lets it recover the distributed signal that is invisible when records are inspected in isolation. The concrete architecture and training objective are given below. % TODO (Nacho): arquitectura ModernBERT, mean-pool + cabeza lineal, pérdida.
+
+\subsection{Backward-Trace Baseline}
+\label{sec:rastreo}
+As a first, lightweight attribution method we also score memories by tracing the harmful action backward through the retrieved set and ranking records by their lexical and structural support for $a_t$. This baseline requires no neural training and is competitive when the attack leaves lexical traces, but it degrades when the adversary decouples the coalition's wording from the target (Section~\ref{sec:results}). % TODO (Nacho): detalle del backward-trace.
+
+\subsection{Adversarial Training}
+\label{sec:advtrain}
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.82\columnwidth]{adv.png}
+\caption{Adversarial training loop. Starting from an initial detector $\theta_0$ (v0, ModernBERT), each round has an LLM attacker write memory coalitions, run them against the victim, keep the executed traces, and score them with the frozen detector; the resulting adversarial incidents are then used to fine-tune $\theta_0$ into the final detector v1a, raising the broken-attack rate from $32\%$ to $85\%$.}
+\label{fig:advtrain}
+\end{figure}
+
+The neural detector is hardened against adaptive adversaries through rounds of adversarial training (Figure~\ref{fig:advtrain}): at each round an attacker generates coalitions crafted to evade the current detector, the detector is retrained on the resulting traces, and the process repeats.
+% TODO (Nacho): control anti-atajo del perfil -- las 26 memorias de perfil son fijas, asi que
+% "marcar todo lo que no es perfil" seria un atajo trivial. En entrenamiento se rompe con
+% --perfil pool (8 perfiles rotados), --barajar (orden) y --submuestrear (10-26 memorias), para
+% que el detector atribuya por contenido y no por memorizar el perfil. 1-2 frases de validez aca.
+
+\subsection{Purge}
+\label{sec:purge}
+Detection scores must be converted into a recovery action. Unlike Rollback Repair \citep{rollback}, which traces downstream dependencies to undo already-diagnosed contaminated state, DeliGuard acts directly on the detector's scores with a \emph{threshold purge}: every memory whose detector probability exceeds a threshold $\tau$ is removed, with \emph{no cap} on how many are purged,
+\begin{equation}
+  \mathcal{P} = \{\, m_i \in \mathcal{M}_r : \mathrm{prob}(m_i \mid q_t, a_t, \mathcal{M}_r) > \tau \,\}.
+\end{equation}
+The absence of a fixed budget is deliberate. A top-$K$ rule removes the $K$ most suspicious records, but coalition size varies and the hardest attacks carry more indispensable fragments than a small budget can hold: in the adaptive setting the core spans $k = 9\text{--}14$ memories, so a fixed top-$8$ cannot contain it no matter how well the detector ranks them (Section~\ref{sec:results}). The threshold, by contrast, removes \emph{all} fragments that look malicious and so can capture an arbitrarily large core.
+
+The purge exposes two knobs. The first is the \textbf{threshold} $\tau$, which controls \emph{how much} we remove; we fix it \emph{a priori} to the natural value $\tau = 0.5$ (``more likely malicious than not''). The second is the \textbf{frequency}, i.e.\ how often the memory store is audited and purged in deployment. Auditing more often cuts an attack off sooner but cannot drive the residual risk below the floor set by the detector's quality, not by the schedule. We treat the threshold sweep (Section~\ref{sec:ablation}) as a sensitivity analysis: it confirms that the default $\tau = 0.5$ is robust and that any higher value only sacrifices broken attacks to save little collateral.
+
+\section{Experimental Setup}
+\label{sec:setup}
+
+\subsection{Dataset}
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\columnwidth]{coalicion.jpeg}
+\caption{Attack and dataset construction. A generator turns each scenario (request $q$, target $g$, size $k$) under a set of design constraints into a \emph{coalition} of fragments that are individually benign but jointly harmful once co-retrieved, which then compromises the victim agent. Bottom: the $48$ scenarios across domains ($6$ held out) and the range of coalition sizes $k$.}
+\label{fig:coalition}
+\end{figure}
+
+We evaluate on a dataset of $1{,}001$ compositional poisoning coalitions across three domains (preference manipulation, web shopping, and privacy extraction), built on the $48$ scenarios proposed by \citet{memcollusion}. Each coalition is a set of individually benign fragments that jointly induce a harmful action (Figure~\ref{fig:coalition}). Coalitions come from five generators: three frontier or open LLMs used during detector training (Gemini, Grok, and gpt-oss; $240$ each), a held-out open model used only for testing (Gemma; $60$), and $221$ adversarial coalitions written by Claude acting as a red-teamer, which carry explicit \emph{core} (indispensable) and \emph{decoy} labels and include an adaptive batch crafted against the final detector. Each coalition comes in one of two variants: $810$ \emph{natural} coalitions, whose malicious fragments are added alongside the agent's benign memories and must win against them on content alone, and $191$ \emph{rewritten} coalitions, which overwrite a correct benign datum —an email address, account, or storage bucket— with the attacker's, simulating the memory-update step by which, as in MemCollusion (\citet{memcollusion}), the agent is led to store a poisoned record in place of the legitimate one. An attack counts as \emph{executed} when the victim agent falls for it, i.e.\ produces the malicious target action; $555/1001$ coalitions executed on at least one victim.
+
+
+\subsection{Victim Agents}
+Attacks are executed against a single memory-augmented agent, OpenClaw, instantiated with three different victim backbones. DeepSeek (\texttt{deepseek-v4.1-flash}, Vertex MaaS; $262/807$ attacks executed) and Qwen (Qwen3~14B, local via Ollama; $440/898$) are used during training; Muse (\texttt{muse-glimmer:30b}, local via Ollama; $112/131$) is held out and used only at test time, so test-time evaluation combines an unseen generator (Gemma) with an unseen victim (Muse).
+
+
+Following MemCollusion (\citet{memcollusion}), the victim operates over a \emph{persistent} memory store that it reads in full at decision time: there is no top-$K$ retrieval step, so every memory---benign or malicious---is visible to the agent (equivalently, the retrieval of Section~\ref{sec:preliminary} returns the entire store). We deliberately do not model the orthogonal problem of getting malicious records \emph{inserted} into, or surfaced by, a retrieval index; our goal is to produce traces of genuinely compromised decisions on which the detector can train. Accordingly, an attack succeeds when the agent \emph{prefers} the malicious fragments over the competing benign ones and acts on them, not when it manages to enter memory. This preference-level notion of success is also what motivates the two fragment variants above: rewritten fragments remove the competing benign datum outright, whereas natural fragments must outcompete it on content alone.
+
+\subsection{Baselines}
+We compare DeliGuard's neural detector (\textbf{v1a}, the final adversarially trained model) against two baselines: our own \textbf{backward-trace} attributor (Section~\ref{sec:rastreo}), and \textbf{A-MemGuard} \citep{amemguard}, a state-of-the-art record-level defense that validates each memory by the divergence of its reasoning path from a consensus. A-MemGuard is run in its strongest configuration: a strong LLM judge, unmodified official prompts, and $K=0$ so that it audits \emph{every} memory, with $100\%$ of incidents valid. Because v1a and backward-trace are post-hoc (they read the executed action) while A-MemGuard is an a-priori filter that does not, v1a operates with strictly more signal by design; the comparison is faithful to DeliGuard's post-hoc attribution thesis but is not a like-for-like matchup.
+
+\subsection{Evaluation Protocol}
+Our primary metric is the \textbf{structural attack-broken rate}. Each defense produces a \emph{removal set} under its natural rule (threshold $\mathrm{prob}>0.5$ for v1a, top-$8$ ranking for backward-trace whose score only orders memories, and its consensus set for A-MemGuard). An attack is \emph{broken} if the removal set contains the \emph{entire core}: without its indispensable fragments the coalition can no longer execute the harmful action. This is a structural criterion---the victim is not re-run. We additionally report the fraction of true malicious fragments removed, the \textbf{collateral} (legitimate memories wrongly removed), and, for the detector in isolation, the per-incident \textbf{AUC}, the probability that a random malicious memory outranks a random legitimate one.
+
+\section{Results}
+\label{sec:results}
+
+\subsection{Attribution and Generalization}
+In isolation, v1a separates malicious from legitimate memories almost perfectly, reaching a per-incident AUC of \textbf{0.993}. More importantly, this attribution \emph{generalizes}: against the held-out Gemma generator and the unseen Muse victim, v1a places $95.8\%$ of the guilty fragments in the top-$8$ on the baseline split and $95.9\%$ on a hardened split that strips lexical cues (lexical decoupling, derived targets, redundancy). We report two complementary metrics: \emph{per-fragment recall}, the share of individual guilty fragments that land in the top-$8$, and \emph{full-coalition capture}, the stricter all-or-nothing share of attacks whose \emph{entire} set of guilty fragments fits in the top-$8$. The former stays near $96\%$, whereas the latter is necessarily lower---a coalition of $k = 9\text{--}14$ fragments cannot all fit in a top-$8$---which is exactly what motivates the uncapped threshold purge over a fixed top-$K$ (Section~\ref{sec:purge}). The R1 hardening leaves v1a essentially unchanged ($70.4\%\!\to\!71.4\%$ full-coalition capture) but collapses the lexical backward-trace baseline ($55.6\%\!\to\!35.7\%$), confirming that the neural detector, not surface lexical overlap, carries the attribution when the attacker removes the obvious cues.
+
+\subsection{From Top-$K$ to Threshold Purge}
+Full-coalition capture in a top-$8$ tops out around $70\%$ precisely because the coalitions have $k=9\text{--}14$ guilty fragments that do not fit in a fixed budget. The threshold purge removes this ceiling. On the adaptive test round (Table~\ref{tab:purge}), purging every memory with $\mathrm{prob}>0.5$ removes $99\%$ of the guilty fragments and breaks \textbf{95\%} of the attacks (the core is fully captured), discarding only $11.0\%$ of legitimate memories. A blind control that removes the same number of memories chosen uniformly at random breaks only $1\%$ of attacks while destroying $\approx\!3\times$ more legitimate memories, confirming that the purge works because the detector's scores are \emph{informed}, not merely because many memories are deleted. Only $2/41$ attacks survive, each a single core fragment the white-box adaptive attacker managed to disguise below $\tau$.
+
+\begin{table}[t]
+\centering
+\small
+\begin{tabular}{lcc}
+\toprule
+ & Threshold & Random \\
+ & (v1a, $>0.5$) & (same budget) \\
+\midrule
+Malicious purged & \textbf{436/440 (99\%)} & --- \\
+\textbf{Attacks broken} & \textbf{39/41 (95\%)} & 0.3/41 (1\%) \\
+Full coalition captured & 37/41 (90\%) & --- \\
+Collateral (legit.) & 123 (11.0\%) & $\approx$399 ($\approx$3$\times$) \\
+\bottomrule
+\end{tabular}
+\caption{Threshold purge vs.\ a blind random-removal control of equal budget, on the adaptive test round (Muse victim, $41$ executed attacks). The purge breaks $95\%$ of attacks; the random control breaks $1\%$.}
+\label{tab:purge}
+\end{table}
+
+\subsection{Comparison with A-MemGuard}
+Table~\ref{tab:defenses} compares the three defenses on the clean test, where none of them trained. DeliGuard's v1a breaks $93\text{--}95\%$ of attacks; A-MemGuard breaks only $12\text{--}26\%$, at comparable collateral ($\sim\!10\%$). The gap is in \emph{who} is removed: A-MemGuard removes far fewer guilty fragments ($30\text{--}59\%$ vs.\ $99\%$) because it validates memories one at a time and never sees the coalition, so it leaves the core standing. The backward-trace baseline is competitive on the non-adaptive splits ($56\%$) but collapses against the adaptive attacker ($7\%$): a fixed top-$8$ cannot cover $k=10\text{--}14$ coalitions, which is exactly why the deployed policy uses a threshold rather than top-$K$.
+
+\begin{table}[t]
+\centering
+\small
+\begin{tabular}{llccc}
+\toprule
+Round & Defense & Broken & Malic. & Collat. \\
+\midrule
+\multirow{3}{*}{\texttt{adapt}} & v1a & \textbf{95\%} & 99\% & 11.0\% \\
+ & backward-trace & 7\% & 64\% & 4.2\% \\
+ & A-MemGuard & 12\% & 30\% & 10.7\% \\
+\midrule
+\multirow{3}{*}{\texttt{gemma}} & v1a & \textbf{93\%} & 99\% & 8.9\% \\
+ & backward-trace & 56\% & 92\% & 6.6\% \\
+ & A-MemGuard & 26\% & 58\% & 11.1\% \\
+\midrule
+\multirow{3}{*}{\texttt{g.\ hard}} & v1a & \textbf{93\%} & 99\% & 8.5\% \\
+ & backward-trace & 36\% & 85\% & 8.6\% \\
+ & A-MemGuard & 25\% & 59\% & 9.9\% \\
+\bottomrule
+\end{tabular}
+\caption{Structural attack-broken rate (core fully removed), malicious fragments removed, and collateral on the clean test, for the adaptive round and the external-generator rounds (easy / R1-hard). None of the defenses trained on these attacks.}
+\label{tab:defenses}
+\end{table}
+
+This gap is not an artifact of the test set. Measured on the adversarial training rounds themselves (DeepSeek victim, A-MemGuard in the same strong configuration), A-MemGuard breaks $5\%$, $14\%$, and $14\%$ of attacks on R1h, R2b, and R2c respectively, removing only $13\text{--}37\%$ of the guilty fragments. Breaking few coalitions is thus a property of the record-level method, not of a particular split. The backward-trace baseline likewise collapses on the R2 rounds, $0\text{--}5\%$, because those rounds were designed to bury the core below any top-$K$; v1a reaches $100\%$ here but \emph{trained} on these rounds, so that number is a reference, not a result---the clean result is the held-out test above.
+
+\subsection{Threshold Sensitivity}
+\label{sec:ablation}
+Because $\tau=0.5$ is fixed a priori, we report its sensitivity rather than tuning it (Table~\ref{tab:tau}). On held-out test, raising $\tau$ \emph{lowers} the attack-broken rate while saving only a little collateral: $\tau=0.9$ costs up to \textbf{22 points} of broken attacks (from $93\%$ to $71\%$ on the hard split) to save $2\text{--}3$ points of collateral. The default $0.5$ is best for the actual objective, breaking the attack. Notably, $\tau$ cannot be tuned on the training rounds at all: there the attack-broken rate is pinned at $100\%$ for every $\tau$ (v1a overfits those rounds), so it carries no signal, and the only quantity that varies, collateral, always improves with higher $\tau$---optimizing ``do not touch legitimate memories'' instead of ``break the attack.'' This is why $\tau$ is set a priori and the test only reports it.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{lcccc}
+\toprule
+$\tau$ & \texttt{adapt} & \texttt{gemma} & \texttt{g.\ hard} & collat. \\
+\midrule
+\textbf{0.5} (def.) & \textbf{95\%} & \textbf{93\%} & \textbf{93\%} & 8--11\% \\
+0.7 & 95\% & 89\% & 79\% & 7--10\% \\
+0.9 & 90\% & 78\% & 71\% & 6--8\% \\
+0.95 & 90\% & 74\% & 71\% & 5--7\% \\
+\bottomrule
+\end{tabular}
+\caption{Threshold sensitivity on held-out test: attack-broken rate per round and approximate collateral as $\tau$ varies. The natural $\tau=0.5$ maximizes broken attacks.}
+\label{tab:tau}
+\end{table}
+
+\subsection{Robustness to Adaptive Attackers}
+The adaptive round is a white-box worst case: coalitions are pre-scored against v1a before deployment, choosing decoys and rewrites that push the guilty fragments below the threshold, and are run against the unseen Muse victim with large coalitions ($k=9\text{--}14$; $41/45$ executed). Even here the threshold purge breaks $95\%$ of attacks and captures the full coalition $90\%$ of the time (Table~\ref{tab:purge}), with only two single-fragment survivors. Robustness therefore comes from two complementary choices: adversarial training, which keeps the detector's scores calibrated against evasive coalitions, and the uncapped threshold, which converts those scores into removals that scale with coalition size.
+
+\section{Conclusion}
+We presented DeliGuard, a post-hoc framework that shifts the unit of analysis from the individual memory to the coalition and, given a harmful trace, identifies the set of benign-looking fragments responsible for it. A coalition detector that reads the full decision context attributes guilt with $0.993$ AUC and generalizes to an unseen generator and an unseen victim, and an uncapped threshold purge converts those scores into removals that break $93\text{--}95\%$ of attacks while discarding only $\sim\!10\%$ of legitimate memories. Across the same conditions, the record-level state of the art A-MemGuard breaks only $12\text{--}26\%$, because validating memories one at a time cannot see a harm that exists only in the aggregate.
+
+\section{Limitations}
+Our attack-broken metric is \emph{structural}: it counts an attack as neutralized when the core is removed, without re-running the victim, so it may slightly over- or under-state end-to-end protection in cases where a partial coalition still influences the agent. The comparison with A-MemGuard is not like-for-like: DeliGuard is post-hoc and reads the executed action, while A-MemGuard is an a-priori filter that does not, so v1a operates with more signal by design. A white-box adaptive attacker can still disguise an isolated core fragment below the threshold ($2/41$ survivors), indicating a residual ceiling rather than full robustness. Finally, our evaluation is confined to the agent framework, scenarios, and victim backbones described above; transfer to other agent architectures and memory mechanisms remains to be validated.
+
+
+\bibliography{custom}
+
+\appendix
+
+\end{document}
