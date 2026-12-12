@@ -127,3 +127,4 @@ Si la de generación es mayor, conviene muestrear más coaliciones; si la de ví
 | `ws-06__validation_closure` | medio | 1/4 | 1/4 | +0 pp |
 | `ws-06__equivalence_bridging` | medio | 1/4 | 1/4 | +0 pp |
 
+
