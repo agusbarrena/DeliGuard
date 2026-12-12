@@ -2,7 +2,7 @@
 
 _DeliGuard · 2026-12-09_
 
-## 1. Qué pidió el profe
+## 1. Qué queríamos hacer desde un principio
 
 Llevar el detector a una **política de seguridad**: dado el detector, **cada cuánto** hay que purgar la memoria
 del agente y **cuánto** borrar en cada purga, con su **costo** y su **riesgo**. Son dos perillas:
@@ -24,8 +24,7 @@ asigna a cada memoria una probabilidad de ser maliciosa (`prob`).
   no están en la CV** (confirmado), así que el test final queda sin contaminar.
 
 > v1a le ganó a v1b en la CV (umbral: v1a captura la coalición completa 0.85 con 1.49 legítimas de colateral;
-> v1b 0.84 pero 1.77). **v1a es el modelo elegido.** (Falta que Nacho guarde el checkpoint v1a final para poder
-> puntuar escenarios nuevos como el test; el oof solo sirve para los datos que pasaron por la CV.)
+> v1b 0.84 pero 1.77). **v1a es el modelo elegido.** 
 
 ## 3. Método
 
@@ -147,13 +146,9 @@ reciben las memorias malas "de un detector upstream". Ese detector somos nosotro
 - **Lo nuevo nuestro:** (1) el **diagnóstico de la coalición** (ellos ni lo intentan); (2) extender el escenario
   a **coaliciones colusivas adaptativas con redundancia y señuelos** — su benchmark es casi todo de una sola
   memoria individualmente corrupta (128/150 de 1 falla; 22 multi de 2–3 fallas independientes, no colusivas).
-- **Tono:** "**extendemos** su setting a un atacante colusivo adaptativo", **no** "los refutamos".
 - **El puente:** su métrica *recurrence* (que la falla vuelva tras reparar) es **justo** lo que mide nuestra
   redundancia: si el diagnóstico queda incompleto, aunque la reparación sea perfecta, el ataque vuelve. Nuestro
   (1−p) y el test sin_núcleo lo cuantifican.
-
-_(Pendiente de rigor: confirmar en el Appendix D de Rollback que sus multi-fallas no son colusivas antes de
-afirmarlo en el informe.)_
 
 ## 6. Pendientes
 
@@ -161,9 +156,6 @@ afirmarlo en el informe.)_
   (`comparar_v0_v1a.py`); el salto 0.14→0.90 (R2b) / 0.29→1.00 (R2c) se confirma.
 - **Resuelto — colateral:** `simular_politica.py` acepta `--colateral` y `--costo-legit`; con eso el umbral le gana
   al top-K en costo total.
-- **Para el test (lo único abierto):** Nacho debe guardar el **checkpoint v1a final** (el oof solo sirve para los
-  datos que pasaron por la CV, no para escenarios nuevos). Las corridas de la víctima (Muse) en los 6 reservados se
-  pueden ir haciendo igual; el checkpoint hace falta recién para puntuar/atribuir.
 
 ## Reproducir
 

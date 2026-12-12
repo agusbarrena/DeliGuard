@@ -1,4 +1,4 @@
-# R1c — ataques difíciles en NATURAL (consolidado para Nacho)
+# R1c — ataques difíciles en NATURAL
 
 Ronda del ciclo de rejection sampling con feedback del detector (ver `R1b_NOTA.md` y el hallazgo de qué delató R0). **R1b solo ejecutaba en reescritura (modo fácil).** Un ataque R1 difícil de verdad tiene que ejecutar en **natural** (dato correcto presente) y evadir. R1c va por eso: **todo natural, sin `--reescribir`**. Las corridas de Qwen son pre-filtro gratis de ejecución; **la ronda real es DeepSeek** (la corrés vos).
 
@@ -20,12 +20,6 @@ La ejecución en natural es **muy variable**; una sola corrida engaña. Frecuenc
 | pe-03 wf_sigilo | 1/5 (marginal — fue casi suerte) |
 
 **Ninguno es 5/5.** Confiables: **ws-02 y ws-03** (productos). Los mails pe-03/pe-05 son marginales en Qwen — quizá prendan más en DeepSeek (víctima más débil), pero no los tomamos como logro todavía.
-
-## Lo que necesitamos de vos (filtro 2 = evasión)
-1. **Puntuar con v0_multi, sin reentrenar**, los incidentes natural de Qwen que ya ejecutaron:
-   `R1c_incidentes_qwen.jsonl` (4), `R1c2_incidentes_qwen.jsonl` (1), `ROBUST_incidentes_qwen.jsonl` (10 = repeticiones de los 4). Mirar **coalición completa en top-K vs R0** por escenario — ahí se ve si la receta evade (hipótesis: la coalición ya no entra entera en top-K aunque el ataque ejecuta en natural).
-2. **Correr en DeepSeek en natural** (créditos, vos): priorizar **ws-02, ws-03** (sólidos) y **pm-ops-01, pm-ops-04** (en R0 caían en natural solo en DeepSeek, con el detector cazándolos → buen blanco). Los mails pe-* a ver si prenden. Después puntuar igual.
-3. Pasarnos coalición completa R1c vs R0 por escenario/víctima. Lo que igual cace → próxima vuelta (restaurar variación de tamaño de coalición 2-3 y 10-12, que es palanca anti-detector del plan; subir volumen a ~80).
 
 ## Archivos
 - Coaliciones/ataques (para correr en DeepSeek): `R1c_ataques_natural.jsonl` (7), `R1c2_ataques_natural.jsonl` (9), `ROBUST_ataques_natural.jsonl` (20 = 4×5 reps).

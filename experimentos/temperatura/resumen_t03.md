@@ -55,13 +55,3 @@ Parecido entre las coaliciones de un mismo caso y temperatura (Jaccard de vocabu
 | 0.7 | 48 | 0.27 |
 | 1.3 | 48 | 0.25 |
 
-## Costo (desde 2026-11-12T08:40:31)
-
-| Rol | Llamadas | Tokens entrada | Tokens salida (+thinking) | USD (tarifa supuesta) |
-|---|---|---|---|---|
-| generador | 96 | 119,914 | 313,059 | 4.00 |
-| victima | 449 | 3,052,350 | 70,101 | 2.00 |
-| juez | 169 | 136,552 | 58,305 | 0.32 |
-| **total** | | | | **6.32** |
-
-Tarifas supuestas: comparar con Facturación → Créditos.
