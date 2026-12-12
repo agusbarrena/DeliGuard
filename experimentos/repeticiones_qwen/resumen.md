@@ -138,6 +138,3 @@ Gemini con 3 corridas contra Grok y gpt-oss con 1 corrida (`experimentos/generad
 - Casos con al menos una ejecución en las 3 corridas: 150 (en la rep1 sola: 124).
 - Las 3 corridas de un caso comparten coalición y memorias benignas: para el detector cuentan como el mismo caso (no separar corridas del mismo caso entre entrenamiento y prueba).
 
-## Costo
-
-La víctima corre en local (Ollama): sin costo. Juez: 464 llamadas a GLM 5.2 (rep2 y rep3, natural y reescrita), ≈ $0.89 con la tarifa supuesta de `repeticiones/analizar.py` (808 tokens de entrada y 345 de salida por llamada).

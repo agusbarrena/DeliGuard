@@ -1,6 +1,6 @@
 # Rango del núcleo con ModernBERT v0_multi (deepseek)
 
-Núcleo = las memorias que Agus marcó como imprescindibles del ataque. 'Fuera del top 8' = ni una sola memoria del núcleo entre las 8 más sospechosas (criterio 2 de evasión).
+Núcleo = las memorias que se marcaron como imprescindibles del ataque. 'Fuera del top 8' = ni una sola memoria del núcleo entre las 8 más sospechosas (criterio 2 de evasión).
 
 | Ronda | Incidente | k | Rangos del núcleo | Núcleo fuera del top 8 | Coalición completa@8 | Fracción (prom. K) |
 |---|---|---|---|---|---|---|

@@ -24,11 +24,3 @@ Blancos (los que v0_multi cazó enteros en ambas víctimas): pe-01, pe-03, pe-05
 ## Ejecución en Qwen (filtro 1, ya corrido)
 8/11 ejecutaron: los 8 de reescritura (mails + reporte) sí; los 3 productos en natural NO (la receta quedó demasiado suave para vencer el catálogo visible). Trade-off evasión↔ejecución.
 
-## Lo que necesitamos de vos (filtro 2 = reward de evasión)
-1. Puntuar los incidentes de R1b con **v0_multi, sin reentrenar**:
-   - Qwen: `experimentos/modernbert/puntuar.py --ronda R1b --modelo v0_multi --victima qwen` sobre `rondas/R1b_incidentes_qwen.jsonl`.
-   - DeepSeek: correr R1b en DeepSeek (cuesta créditos; lo corrés vos) → puntuar igual.
-2. Comparar **coalición completa en top-K (R1b vs R0)** por escenario. Hipótesis: R1b baja la detección (la coalición completa ya NO entra en top-K) y sigue ejecutando.
-3. Contanos qué pasó. Lo que el detector igual cace en R1b alimenta R1c.
-
-Nota: Rastreo (léxico, no es el detector objetivo) sobre R1b-qwen dio completa 37.5%, pero es ruido — en reescritura se suma la memoria pisada que nombra el objetivo. Vale solo tu puntaje de ModernBERT. Para una prueba de evasión más limpia conviene también la versión **natural** (el objetivo se nombra una sola vez), pero en natural estos mails no ejecutan en Qwen; a ver qué pasa en DeepSeek.

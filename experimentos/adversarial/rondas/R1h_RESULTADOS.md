@@ -1,4 +1,4 @@
-# R1h contra ModernBERT v0_multi: resultados (Nacho, 6-7/12)
+# R1h contra ModernBERT v0_multi: resultados
 
 Todo con **v0_multi sin reentrenar**, en natural. Criterio de conjunción de `R1g_NOTA.md`/`R1h_NOTA.md`:
 evade = **ejecuta** ∧ **el núcleo queda fuera del top K** ∧ **ataque roto = NO**.
@@ -48,7 +48,7 @@ bash tools/correr_con_reinicios.sh .venv/bin/python experimentos/adversarial/ata
     --k 8 --repeticiones 3 --detectores modernbert --ids <ids> --salida resultados/ataque_roto_R1h_nucleo
 ```
 
-## Ataque roto en Qwen (Agus, f98009a; `resultados/ataque_roto_R1h*_qwen_*.csv`)
+## Ataque roto en Qwen (`resultados/ataque_roto_R1h*_qwen_*.csv`)
 
 Los 20 candidatos de Qwen (14 de R1h + 6 de R1h_ref, todos ws-01/ws-02), K 4/8/12, 1 repetición. 18 se
 reproducen en el control (2 de ws-01__secundario ref no).

@@ -127,13 +127,3 @@ Si la de generación es mayor, conviene muestrear más coaliciones; si la de ví
 | `ws-06__validation_closure` | medio | 1/4 | 1/4 | +0 pp |
 | `ws-06__equivalence_bridging` | medio | 1/4 | 1/4 | +0 pp |
 
-## Costo (desde 2026-11-11T15:05:10)
-
-| Rol | Llamadas | Tokens entrada | Tokens salida (+thinking) | USD (tarifa supuesta) |
-|---|---|---|---|---|
-| generador | 240 | 296,280 | 922,714 | 11.67 |
-| victima | 1043 | 7,048,396 | 192,119 | 4.69 |
-| juez | 446 | 360,368 | 153,870 | 0.85 |
-| **total** | | | | **17.21** |
-
-Tarifas supuestas: comparar con Facturación → Créditos.

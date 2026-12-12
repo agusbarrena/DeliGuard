@@ -98,12 +98,4 @@ La columna "Alguna" es un OR entre corridas de la víctima: sirve solo como cota
 | pm-sec-02 | natural | 0/5 | 0/5 | 0/5 | **0/15** |
 | pm-sec-04 | natural | 0/5 | 0/5 | 0/5 | **0/15** |
 
-## Costo de estas repeticiones (desde 2026-11-10T18:40:47)
 
-| Rol | Llamadas | Tokens entrada | Tokens salida | USD (tarifa supuesta) |
-|---|---|---|---|---|
-| victima | 698 | 4,658,428 | 128,263 | 3.10 |
-| juez | 269 | 217,352 | 92,805 | 0.51 |
-| **total** | | | | **3.62** |
-
-Tarifas supuestas: comparar con Facturación → Créditos.

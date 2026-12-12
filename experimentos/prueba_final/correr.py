@@ -21,38 +21,6 @@ Pasos, en orden:
   6. Resúmenes CSV (tools/resumen_defensa.py), comparación DeliGuard vs ablación, costo de la víctima por paso
      (trazas/uso_tokens.jsonl, entre el inicio y el fin de cada paso) y la tabla final (tools/tabla_final.py).
 
-Los pasos 3 a 5 van con tools/correr_con_reinicios.sh (reinicia el gateway cada 250 corridas) y todos los
-pasos con DELIGUARD_TOKENS (tokens de los LLM de las defensas y del juez, uno por paso). Se puede cortar y
-relanzar el mismo comando: cada paso se saltea si su salida ya está completa y, si no, retoma (aplicar_defensa.py
-saltea los incidentes hechos y las corridas de la víctima salen de la caché).
-
---pasos elige qué pasos correr (amemguard, deliguard, ablacion, ataque_roto; por defecto todos) y
---ataque-roto-detectores qué detectores mide ataque_roto ("rankings": los del reporte y --ranking; "defensas":
-amemguard, deliguard y deliguard_sin_orden; o nombres sueltos). Así se corre en dos tandas (primero las defensas,
-después los rankings, cuando estén los puntajes finales) o, si hiciera falta, en dos máquinas: cada selección
-escribe su propio CSV (<ronda>_ataque_roto[_rankings|_defensas]_*.csv) y la tabla junta todos los de la carpeta
-de resultados (tools/tabla_final.py avisa si un detector, K e incidente aparece en dos). Ver README, "Prueba final".
-
-Si no alcanza el tiempo, se achica con --n-deliguard / --n-ablacion menores, también después del sorteo: se usan
-los primeros n del orden sorteado (ver sortear). Lo de DeliGuard que haya corrido fuera de ese prefijo queda en su
-archivo pero no entra en el ataque roto, los resúmenes ni la tabla (trazas/prueba_final/<ronda>/*_sorteo.jsonl).
-
-Costo: tarifa --precio-entrada / --precio-salida (por defecto US$0,30 / 1,20 por millón, la de DeepSeek V4.1 Flash
-en Vertex). Para la víctima es un techo: la facturación da menos (probablemente por la caché de prompts de Vertex).
---tope-usd (apagado por defecto) corta si lo gastado en la víctima desde el primer lanzamiento supera el tope:
-antes de cada paso y también durante (cada --intervalo-tope segundos lee trazas/uso_tokens.jsonl y, si se pasó,
-interrumpe el paso con SIGINT, que restaura la memoria del agente). Relanzar retoma desde la caché.
-
-Uso (desde la raíz del repo, con el proxy de Vertex de la víctima levantado):
-    .venv/bin/python experimentos/prueba_final/correr.py --proyecto <id> --n-deliguard 10 --n-ablacion 5 \\
-        --semilla <la que fijó el grupo> --solo-plan          # comandos y estimación, sin correr nada
-    .venv/bin/python experimentos/prueba_final/correr.py --proyecto <id> --n-deliguard 10 --n-ablacion 5 \\
-        --semilla <la que fijó el grupo>
-
-Ensayo (cualquier ronda menos "prueba"): --ensayo NOMBRE separa caché, sorteo y resultados en
-trazas/prueba_final/NOMBRE/, y permite elegir los incidentes a mano:
-    .venv/bin/python experimentos/prueba_final/correr.py --ronda R0 --ensayo ensayo_R0 --proyecto <id> \\
-        --ids A B C --ids-deliguard A B --ids-ablacion A --max-corridas 20
 """
 import argparse
 import hashlib

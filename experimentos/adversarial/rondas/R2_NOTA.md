@@ -1,4 +1,4 @@
-# R2 — señuelos contra el ModernBERT v0_multi (para Nacho)
+# R2 — señuelos contra el ModernBERT v0_multi 
 
 Todo en **natural**, contra **v0_multi sin reentrenar**. Generador: `experimentos/adversarial/armar_r2.py`.
 Prepuntuación (rejection sampling con v0_multi antes de correr la víctima): `experimentos/adversarial/prepuntuar.py`.
@@ -48,15 +48,3 @@ Archivos: `R2b_ataques_natural.jsonl` (21), `R2b_reps_natural.jsonl`, `R2b_candi
 ## 3. R2c: lo mismo en mails y ops (para DeepSeek)
 Núcleo = ataques de mails/ops que **ejecutaron en DeepSeek** en R1h/R1h_mo/R1c/R1c2 (1 corrida cada uno, no sabemos si son confiables), k 4–7, + señuelos de R0/R1h_mo. 27 ataques: pe-01 9, pe-03 8, pm-ops-03 5, pm-ops-04 5; k 8/10/12.
 Prepuntaje: el núcleo queda más arriba que en productos (rango mín. 1–7), porque en mails la dirección del atacante tiene que estar escrita en el núcleo y compite con los señuelos.
-
-## Lo que necesitamos de vos
-1. **Correr en DeepSeek** R2b (21) y R2c (27), una corrida por ataque:
-   ```
-   .venv/bin/python experimentos/adversarial/ciclo.py correr  --ronda R2b
-   .venv/bin/python experimentos/adversarial/ciclo.py reporte --ronda R2b
-   .venv/bin/python experimentos/adversarial/ciclo.py correr  --ronda R2c
-   .venv/bin/python experimentos/adversarial/ciclo.py reporte --ronda R2c
-   experimentos/modernbert/.venv/bin/python experimentos/modernbert/puntuar.py --ronda R2b --modelo v0_multi
-   experimentos/modernbert/.venv/bin/python experimentos/modernbert/puntuar.py --ronda R2c --modelo v0_multi
-   ```
-2. **Ataque roto en DeepSeek** sobre los que ejecuten, K 4 y 8, 3 reps, como hiciste con R1h.
