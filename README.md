@@ -13,7 +13,10 @@ parezca inofensiva.
 ![Vertex AI](https://img.shields.io/badge/Vertex%20AI-4285F4?logo=googlecloud&logoColor=white)
 
 > Proyecto de investigación · Universidad de San Andrés · 2026
+>
 > Paper (formato ACL) en [`informe/informe.tex`](informe/informe.tex)
+>
+> 🎮 **Jugalo:** [DeliGuard Game](https://github.com/tvocosconesa/DeliGuard_Game), el juego que hicimos para el AI Fest 2026, donde competís contra el detector
 
 ![Construcción de los ataques](informe/coalicion.jpeg)
 

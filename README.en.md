@@ -12,7 +12,10 @@ harmful, DeliGuard finds *which memories* led it there, even when each one looks
 ![Vertex AI](https://img.shields.io/badge/Vertex%20AI-4285F4?logo=googlecloud&logoColor=white)
 
 > Research project · Universidad de San Andrés · 2026
+>
 > Paper (ACL format): [`informe/informe.tex`](informe/informe.tex)
+>
+> 🎮 **Play it:** [DeliGuard Game](https://github.com/tvocosconesa/DeliGuard_Game), the game we built for AI Fest 2026 where you compete against the detector
 
 ![Attack construction](informe/coalicion.jpeg)
 
