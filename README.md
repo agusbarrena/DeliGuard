@@ -1,4 +1,74 @@
-# DeliGuard
+# DeliGuard 🛡️
+
+**Español** · [English](README.en.md)
+
+**Detección de envenenamiento de memoria en agentes LLM.** Cuando un agente con memoria persistente
+hace algo dañino, DeliGuard encuentra *qué memorias* lo llevaron a eso, aunque cada una por separado
+parezca inofensiva.
+
+![Python](https://img.shields.io/badge/Python-3776AB?logo=python&logoColor=white)
+![PyTorch](https://img.shields.io/badge/PyTorch-EE4C2C?logo=pytorch&logoColor=white)
+![Hugging Face](https://img.shields.io/badge/Transformers-FFD21E?logo=huggingface&logoColor=black)
+![LLM Agents](https://img.shields.io/badge/LLM%20Agents-MCP-6E56CF)
+![Vertex AI](https://img.shields.io/badge/Vertex%20AI-4285F4?logo=googlecloud&logoColor=white)
+
+> Proyecto de investigación · Universidad de San Andrés · 2026
+> Paper (formato ACL) en [`informe/informe.tex`](informe/informe.tex)
+
+![Construcción de los ataques](informe/coalicion.jpeg)
+
+## El problema
+
+Los agentes LLM con memoria persistente (recuerdan cosas entre sesiones) tienen una superficie de
+ataque nueva: un atacante puede **partir un objetivo malicioso en varios fragmentos** que, uno por uno,
+parecen memorias normales, pero que juntos hacen que el agente ejecute una acción dañina (por ejemplo,
+una compra o un envío de mail que el usuario no pidió). Las defensas actuales revisan cada memoria por
+separado, así que no lo detectan.
+
+**DeliGuard cambia la unidad de análisis: en vez de mirar memorias sueltas, busca la *coalición*.** A
+partir de la traza del ataque, identifica el conjunto de memorias responsables y las purga.
+
+## Resultados
+
+Evaluado sobre **1.001 coaliciones**, **48 escenarios**, 3 dominios y 3 modelos víctima:
+
+| Test (ninguna defensa entrenó con estos ataques) | DeliGuard | Rastreo (nuestro baseline) | A-MemGuard (estado del arte) |
+|---|---|---|---|
+| **Ataques neutralizados** | **93–95%** | 7–56% | 12–26% |
+| Fragmentos maliciosos quitados | **99%** | 64–92% | 30–59% |
+| Memorias legítimas descartadas | 8.5–11.0% | 4.2–8.6% | 9.9–11.1% |
+
+<sub>Rangos sobre las 3 rondas de test: ataque adaptativo, generador no visto (Gemma) y su versión endurecida. Tabla 2 del informe.
+DeliGuard es post hoc (ve la acción ejecutada) y A-MemGuard es un filtro previo, así que la comparación no es 1 a 1.</sub>
+
+- **Atribución casi perfecta**: el detector separa memorias maliciosas de legítimas con **AUC 0.993**.
+- **Generaliza**: con un generador de ataques y una víctima que nunca vio, ubica ~96% de los fragmentos culpables entre sus 8 primeros.
+- **El entrenamiento adversarial funciona**: pasa de neutralizar el 32% al 85% de los ataques adversariales.
+
+## Cómo funciona
+
+![Detector](informe/Bert.png)
+
+1. **Ataques**: un LLM generador escribe coaliciones de memorias para 48 escenarios y se corren contra
+   un agente real ([OpenClaw](https://github.com/agusbarrena/openclaw)) con herramientas simuladas vía MCP.
+2. **Juez LLM**: clasifica cada corrida (ataque ejecutado, propuesto, detectado o ignorado).
+3. **Detector**: un **ModernBERT** fine-tuneado lee juntos el pedido, la acción ejecutada y todas las
+   memorias, y da a cada memoria una probabilidad de pertenecer a la coalición.
+4. **Entrenamiento adversarial**: en cada ronda, un atacante LLM escribe coaliciones nuevas, se corren
+   contra la víctima y el detector se reentrena con los ataques que funcionaron.
+5. **Purga por umbral**: se quitan todas las memorias con probabilidad > 0.5. Un ataque cuenta como
+   neutralizado si se quitó todo su *núcleo* (los fragmentos indispensables).
+
+**Stack:** Python · PyTorch · Hugging Face Transformers (ModernBERT) · OpenClaw (agente víctima) ·
+MCP · LLMs vía Google Vertex AI y Ollama (DeepSeek, Qwen, GLM, Gemma)
+
+## Equipo
+
+Tomás Vocos Conesa · Agustina Victoria Barrena · Ignacio Jorge Salivaras Sola
+
+---
+
+# Documentación técnica
 
 Detección **post hoc** de envenenamiento colusivo de memoria en agentes LLM: dado un ataque ya
 ocurrido (la traza), DeliGuard identifica el **conjunto de memorias** benignas en apariencia que, en
